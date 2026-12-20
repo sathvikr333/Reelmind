@@ -1,0 +1,56 @@
+/*
+  Design tokens: the single source of truth for ReelMind's look.
+  Components never hard-code a colour, font or spacing value; they use these
+  variables. A redesign (e.g. from Figma) mostly means editing this file.
+*/
+:root {
+  /* Brand palette */
+  --c-black: #050505;
+  --c-charcoal: #111111;
+  --c-red: #ff3155;
+  --c-gold: #ffd000;
+
+  /* Derived surfaces and text: warm off-white, like projector light */
+  --c-surface-1: #0b0b0b;
+  --c-surface-2: #181818;
+  --c-surface-3: #222222;
+  --c-text: #f2eee8;
+  --c-text-muted: #9a948c;
+  --c-text-faint: #5f5a55;
+  --c-line: rgba(242, 238, 232, 0.09);
+  --c-line-strong: rgba(242, 238, 232, 0.22);
+  --c-red-soft: rgba(255, 49, 85, 0.16);
+  --c-red-glow: rgba(255, 49, 85, 0.45);
+
+  /* Type */
+  --font-display: 'Bebas Neue', 'Arial Narrow', Impact, sans-serif;
+  --font-body: 'Bricolage Grotesque Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Spacing scale (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --gutter: clamp(20px, 4vw, 56px);
+
+  /* Shape and motion */
+  --radius-s: 4px;
+  --radius-m: 6px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Layout */
+  --sidebar-w-open: 248px;
+  --sidebar-w-closed: 84px;
+  --bottom-bar-h: 68px;
+
+  /* Stacking order */
+  --z-raised: 2;
+  --z-sidebar: 50;
+  --z-modal: 100;
+  --z-grain: 200;
+}

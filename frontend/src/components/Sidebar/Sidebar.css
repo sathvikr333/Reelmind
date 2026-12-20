@@ -1,0 +1,213 @@
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: var(--z-sidebar);
+  display: flex;
+  flex-direction: column;
+  width: var(--sidebar-w);
+  padding: 26px 14px 20px;
+  background:
+    radial-gradient(120% 40% at 0% 0%, rgba(255, 49, 85, 0.07), transparent 70%),
+    var(--c-surface-1);
+  border-right: 1px solid var(--c-line);
+  transition: width 0.5s var(--ease-out);
+}
+
+.sidebar__brand {
+  display: block;
+  padding: 0 11px 34px;
+  overflow: hidden;
+}
+
+.sidebar__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sidebar__link,
+.sidebar__toggle {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  height: 48px;
+  padding: 0 16px;
+  border-radius: var(--radius-s);
+  color: var(--c-text-muted);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: color 0.25s, background-color 0.25s;
+}
+
+.sidebar__link:hover,
+.sidebar__toggle:hover {
+  color: var(--c-text);
+  background: rgba(242, 238, 232, 0.035);
+}
+
+.sidebar__link.is-active {
+  color: var(--c-text);
+}
+
+/* The moving highlight: a red light leak fading to the right, plus a bar. */
+.sidebar__active {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--radius-s);
+  background: linear-gradient(90deg, var(--c-red-soft), transparent 85%);
+}
+
+.sidebar__active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 11px;
+  bottom: 11px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--c-red);
+  box-shadow: 0 0 14px var(--c-red-glow);
+}
+
+.sidebar__icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.sidebar__label {
+  transition: opacity 0.25s, transform 0.4s var(--ease-out);
+}
+
+.sidebar__count {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--c-red);
+  color: var(--c-black);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.sidebar__foot {
+  margin-top: auto;
+  display: grid;
+  gap: 18px;
+}
+
+.sidebar__tagline {
+  padding: 0 16px;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+  color: var(--c-text-faint);
+  white-space: nowrap;
+  transition: opacity 0.25s;
+}
+
+.sidebar__toggle .sidebar__icon {
+  transition: transform 0.5s var(--ease-out);
+}
+
+/* ---------- Collapsed rail ---------- */
+
+.sidebar.is-collapsed .sidebar__label,
+.sidebar.is-collapsed .sidebar__tagline {
+  opacity: 0;
+  transform: translateX(-8px);
+  pointer-events: none;
+}
+
+.sidebar.is-collapsed .sidebar__toggle .sidebar__icon {
+  transform: scaleX(-1);
+}
+
+.sidebar.is-collapsed .sidebar__count {
+  position: absolute;
+  top: 6px;
+  left: 32px;
+  min-width: 18px;
+  height: 16px;
+  font-size: 0.64rem;
+}
+
+/* ---------- Phones and small tablets: a bottom tab bar ---------- */
+
+@media (max-width: 820px) {
+  .sidebar {
+    inset: auto 0 0 0;
+    flex-direction: row;
+    width: auto;
+    height: var(--bottom-bar-h);
+    padding: 0 6px env(safe-area-inset-bottom);
+    border-right: 0;
+    border-top: 1px solid var(--c-line);
+    background: rgba(8, 8, 8, 0.9);
+    backdrop-filter: blur(16px);
+  }
+
+  .sidebar__brand,
+  .sidebar__foot {
+    display: none;
+  }
+
+  .sidebar__nav {
+    flex: 1;
+    flex-direction: row;
+    justify-content: space-around;
+  }
+
+  .sidebar__link {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    width: auto;
+    height: 58px;
+    padding: 0 14px;
+    font-size: 0.68rem;
+    overflow: visible;
+  }
+
+  .sidebar__link:hover {
+    background: none;
+  }
+
+  .sidebar__active {
+    background: none;
+  }
+
+  .sidebar__active::before {
+    left: 22%;
+    right: 22%;
+    top: -5px;
+    bottom: auto;
+    width: auto;
+    height: 2px;
+  }
+
+  .sidebar.is-collapsed .sidebar__label {
+    opacity: 1;
+    transform: none;
+  }
+
+  .sidebar__count,
+  .sidebar.is-collapsed .sidebar__count {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 6px);
+    min-width: 17px;
+    height: 16px;
+    margin: 0;
+    font-size: 0.62rem;
+  }
+}

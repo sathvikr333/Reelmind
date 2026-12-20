@@ -1,0 +1,41 @@
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  place-items: center;
+  padding: var(--gutter);
+  background: rgba(5, 5, 5, 0.86);
+  backdrop-filter: blur(6px);
+  perspective: 1400px;
+}
+
+.modal__panel {
+  position: relative;
+  width: min(1100px, 100%);
+  transform-origin: 50% 100%;
+}
+
+.modal__close {
+  position: absolute;
+  top: -52px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-s);
+  color: var(--c-text);
+  transition: border-color 0.25s, transform 0.35s var(--ease-out);
+}
+
+.modal__close:hover {
+  border-color: var(--c-red);
+  transform: rotate(90deg);
+}
+
+.modal__close svg {
+  width: 20px;
+  height: 20px;
+}
