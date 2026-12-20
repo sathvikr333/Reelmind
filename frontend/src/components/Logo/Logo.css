@@ -1,0 +1,41 @@
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.logo__mark {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  color: var(--c-red);
+  filter: drop-shadow(0 0 10px var(--c-red-glow));
+  transition: transform 1.2s var(--ease-out);
+}
+
+/* The reel spins when you hover the logo, like a projector starting up. */
+a:hover > .logo .logo__mark {
+  transform: rotate(216deg);
+}
+
+.logo__word {
+  font-family: var(--font-display);
+  font-size: 1.9rem;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding-top: 3px;
+  transition: opacity 0.25s, transform 0.4s var(--ease-out);
+}
+
+/* "MIND" is drawn as an outline, so the word reads REEL + mind. */
+.logo__mind {
+  color: transparent;
+  -webkit-text-stroke: 1.2px var(--c-text);
+}
+
+.logo--compact .logo__word {
+  opacity: 0;
+  transform: translateX(-10px);
+}

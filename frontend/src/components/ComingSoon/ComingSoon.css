@@ -1,0 +1,39 @@
+.soon {
+  display: grid;
+  align-content: center;
+  min-height: 78vh;
+  padding: var(--space-8) var(--gutter);
+  perspective: 1000px;
+}
+
+.soon__eyebrow {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--c-red);
+}
+
+.soon__title {
+  margin: 10px 0 18px;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(4rem, 13vw, 12rem);
+  line-height: 0.85;
+  text-transform: uppercase;
+  color: transparent;
+  -webkit-text-stroke: 1.5px var(--c-text);
+  transform-origin: 50% 100%;
+}
+
+.soon__body {
+  max-width: 52ch;
+  color: var(--c-text-muted);
+}
+
+.soon__body a {
+  color: var(--c-text);
+  text-decoration: underline;
+  text-decoration-color: var(--c-red);
+  text-underline-offset: 4px;
+}

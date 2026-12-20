@@ -1,0 +1,52 @@
+.footer {
+  margin-top: var(--space-8);
+  border-top: 1px solid var(--c-line);
+  overflow: hidden;
+}
+
+/* A slow, endless strip of outlined type, like credits rolling sideways. */
+.footer__marquee {
+  display: flex;
+  width: max-content;
+  padding: 28px 0 8px;
+  font-family: var(--font-display);
+  font-size: clamp(3rem, 9vw, 8rem);
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: transparent;
+  -webkit-text-stroke: 1px rgba(242, 238, 232, 0.16);
+  white-space: nowrap;
+  animation: marquee 50s linear infinite;
+}
+
+@keyframes marquee {
+  to { transform: translateX(-50%); }
+}
+
+.footer__bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-6) var(--gutter) var(--space-7);
+}
+
+.footer__credit {
+  max-width: 60ch;
+  font-size: 0.8rem;
+  color: var(--c-text-faint);
+}
+
+.footer__credit a {
+  color: var(--c-text-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .footer__marquee {
+    animation: none;
+  }
+}
