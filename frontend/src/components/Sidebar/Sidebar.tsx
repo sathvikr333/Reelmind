@@ -13,8 +13,8 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Home', icon: 'home' },
-  { to: '/discover', label: 'Discover', icon: 'compass' },
   { to: '/watchlist', label: 'Watchlist', icon: 'bookmark' },
+  { to: '/analytics', label: 'Analytics', icon: 'chart' },
   { to: '/profile', label: 'Profile', icon: 'user' },
 ];
 

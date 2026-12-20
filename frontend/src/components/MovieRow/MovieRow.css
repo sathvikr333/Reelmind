@@ -54,14 +54,6 @@
   transition: transform 0.35s var(--ease-out);
 }
 
-.row__all:hover {
-  color: var(--c-red);
-}
-
-.row__all:hover svg {
-  transform: translateX(4px);
-}
-
 .row__viewport {
   position: relative;
 }
@@ -146,21 +138,8 @@
   right: 0;
 }
 
-.row__viewport:hover .row__arrow:not(:disabled),
 .row__arrow:focus-visible {
   opacity: 1;
-}
-
-.row__arrow:hover {
-  color: var(--c-red);
-}
-
-.row__arrow--prev:hover svg {
-  transform: translateX(-4px);
-}
-
-.row__arrow--next:hover svg {
-  transform: translateX(4px);
 }
 
 .row__arrow:disabled {
@@ -185,5 +164,49 @@
 
   .row__all {
     margin-left: auto;
+  }
+}
+
+/* Mouse users can grab and drag the strip. */
+@media (hover: hover) {
+  .row__scroller {
+    cursor: grab;
+  }
+
+  .row__scroller.is-dragging {
+    cursor: grabbing;
+  }
+
+  .row__scroller.is-dragging a,
+  .row__scroller.is-dragging button {
+    pointer-events: none;
+  }
+}
+
+/* Hover effects only on devices that can hover. On touch screens a tap
+   would otherwise leave the element stuck in its hover state. */
+@media (hover: hover) {
+  .row__all:hover {
+    color: var(--c-red);
+  }
+
+  .row__all:hover svg {
+    transform: translateX(4px);
+  }
+
+  .row__viewport:hover .row__arrow:not(:disabled) {
+    opacity: 1;
+  }
+
+  .row__arrow:hover {
+    color: var(--c-red);
+  }
+
+  .row__arrow--prev:hover svg {
+    transform: translateX(-4px);
+  }
+
+  .row__arrow--next:hover svg {
+    transform: translateX(4px);
   }
 }

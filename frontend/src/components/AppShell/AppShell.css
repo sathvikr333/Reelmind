@@ -30,10 +30,6 @@
   min-height: 100vh;
 }
 
-.shell__mobile-brand {
-  display: none;
-}
-
 @media (max-width: 820px) {
   .shell__main {
     margin-left: 0;
@@ -42,22 +38,5 @@
 
   .shell__sweep {
     left: 0;
-  }
-
-  .shell__mobile-brand {
-    position: absolute;
-    top: 18px;
-    left: var(--gutter);
-    z-index: var(--z-sidebar);
-    display: block;
-  }
-
-  .shell__mobile-brand .logo__mark {
-    width: 28px;
-    height: 28px;
-  }
-
-  .shell__mobile-brand .logo__word {
-    font-size: 1.6rem;
   }
 }

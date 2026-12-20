@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useOutlet } from 'react-router-dom';
+import { useLocation, useOutlet } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Sidebar } from '../Sidebar/Sidebar';
-import { Logo } from '../Logo/Logo';
+import { Topbar } from '../Topbar/Topbar';
 import './AppShell.css';
 
 const COLLAPSED_KEY = 'reelmind.sidebarCollapsed';
@@ -31,11 +31,9 @@ export function AppShell() {
 
       <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
 
-      <Link to="/" className="shell__mobile-brand" aria-label="ReelMind home">
-        <Logo />
-      </Link>
-
       <main id="main" className="shell__main">
+        <Topbar />
+
         {/* A thin projector-light sweep across the top on every route change. */}
         <motion.span
           key={`sweep-${location.pathname}`}

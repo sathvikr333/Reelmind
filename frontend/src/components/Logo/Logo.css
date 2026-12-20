@@ -15,9 +15,6 @@
 }
 
 /* The reel spins when you hover the logo, like a projector starting up. */
-a:hover > .logo .logo__mark {
-  transform: rotate(216deg);
-}
 
 .logo__word {
   font-family: var(--font-display);
@@ -38,4 +35,12 @@ a:hover > .logo .logo__mark {
 .logo--compact .logo__word {
   opacity: 0;
   transform: translateX(-10px);
+}
+
+/* Hover effects only on devices that can hover. On touch screens a tap
+   would otherwise leave the element stuck in its hover state. */
+@media (hover: hover) {
+  a:hover > .logo .logo__mark {
+    transform: rotate(216deg);
+  }
 }

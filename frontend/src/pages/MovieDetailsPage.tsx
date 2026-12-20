@@ -1,0 +1,202 @@
+import { useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
+import { backdropUrl, posterUrl } from '../api/images';
+import { getMovie, getSimilarMovies } from '../api/movies';
+import { ComingSoon } from '../components/ComingSoon/ComingSoon';
+import { Icon } from '../components/Icon';
+import { MovieRow } from '../components/MovieRow/MovieRow';
+import { ReactionButtons } from '../components/Reviews/ReactionButtons';
+import { Reviews } from '../components/Reviews/Reviews';
+import { SiteFooter } from '../components/SiteFooter/SiteFooter';
+import { Tilt } from '../components/Tilt/Tilt';
+import { TrailerModal } from '../components/TrailerModal/TrailerModal';
+import { useWatchlist } from '../context/watchlistContext';
+import { useAsync } from '../hooks/useAsync';
+import { formatRuntime, releaseYear } from '../utils/format';
+import './MovieDetailsPage.css';
+
+const EASE = [0.16, 1, 0.3, 1] as const;
+const dateFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long', year: 'numeric' });
+
+export function MovieDetailsPage() {
+  // useParams reads the ":id" part of the URL /movie/:id.
+  const { id } = useParams();
+  const movieId = Number(id);
+  const movie = useAsync(() => getMovie(movieId), [movieId]);
+  const similar = useAsync(() => getSimilarMovies(movieId), [movieId]);
+
+  const [trailerOpen, setTrailerOpen] = useState(false);
+  const { has, toggle } = useWatchlist();
+  const reduceMotion = useReducedMotion();
+
+  // The backdrop moves slower than the page, which makes it feel far away.
+  const { scrollY } = useScroll();
+  const backdropY = useTransform(scrollY, [0, 700], [0, reduceMotion ? 0 : 140]);
+
+  if (movie.status === 'loading') {
+    return (
+      <section className="details details--loading" aria-busy="true">
+        <div className="details__skeleton" />
+      </section>
+    );
+  }
+
+  if (movie.status === 'error' || !movie.data) {
+    return (
+      <ComingSoon eyebrow="404" title="No such film">
+        <p>
+          That film isn’t in our archive. <Link to="/">Back to home</Link>
+        </p>
+      </ComingSoon>
+    );
+  }
+
+  const film = movie.data;
+  const saved = has(film.id);
+
+  return (
+    <>
+      <article className="details">
+        <motion.div className="details__backdrop" style={{ y: backdropY }}>
+          <motion.img
+            key={film.id}
+            src={backdropUrl(film.backdropPath, 'original')}
+            alt=""
+            initial={{ opacity: 0, scale: 1.1 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 1.6, ease: EASE }}
+          />
+        </motion.div>
+        <div className="details__shade" />
+        <div className="details__light" aria-hidden="true" />
+
+        <div className="details__top">
+          <Link to="/" className="details__back">
+            <Icon name="chevron-left" /> Back
+          </Link>
+
+          <div className="details__main">
+            <Tilt className="details__poster-wrap" degrees={10}>
+              <motion.div
+                className="details__poster"
+                initial={{ opacity: 0, y: 40, rotateY: -18 }}
+                animate={{ opacity: 1, y: 0, rotateY: 0 }}
+                transition={{ duration: 1, ease: EASE, delay: 0.1 }}
+              >
+                <span className="details__poster-glow" aria-hidden="true" />
+                <img src={posterUrl(film.posterPath, 'w500')} alt={`${film.title} poster`} />
+              </motion.div>
+            </Tilt>
+
+            <motion.div
+              className="details__info"
+              initial="hidden"
+              animate="show"
+              variants={{ hidden: {}, show: { transition: { staggerChildren: 0.07, delayChildren: 0.2 } } }}
+            >
+              <motion.p className="details__genres" variants={rise}>
+                {film.genres.map((g) => (
+                  <span key={g}>{g}</span>
+                ))}
+              </motion.p>
+              <motion.h1 className="details__title" variants={rise}>
+                {film.title}
+              </motion.h1>
+              <motion.p className="details__logline" variants={rise}>
+                {film.logline}
+              </motion.p>
+
+              <motion.ul className="details__meta" variants={rise}>
+                <li className="details__rating">
+                  <Icon name="star" />
+                  {film.tmdbRating.toFixed(1)} <small>TMDB</small>
+                </li>
+                <li>{releaseYear(film)}</li>
+                <li>{formatRuntime(film.runtimeMinutes)}</li>
+              </motion.ul>
+
+              <motion.div className="details__actions" variants={rise}>
+                <button type="button" className="btn btn--primary" onClick={() => setTrailerOpen(true)}>
+                  <Icon name="play" /> Watch trailer
+                </button>
+                <button type="button" className="btn btn--ghost" aria-pressed={saved} onClick={() => toggle(film.id)}>
+                  <Icon name={saved ? 'check' : 'plus'} /> {saved ? 'On your watchlist' : 'Add to watchlist'}
+                </button>
+                <ReactionButtons movieId={film.id} />
+              </motion.div>
+            </motion.div>
+          </div>
+        </div>
+      </article>
+
+      <div className="details__body">
+        <div className="details__columns">
+          <section className="details__overview" aria-labelledby="overview-title">
+            <h2 id="overview-title" className="details__h2">
+              Overview
+            </h2>
+            <p>{film.overview}</p>
+
+            <h2 className="details__h2 details__h2--cast">Cast</h2>
+            <ul className="cast">
+              {film.cast.map((name) => (
+                <li key={name} className="cast__person">
+                  <span className="cast__avatar" aria-hidden="true">
+                    {name
+                      .split(' ')
+                      .map((part) => part[0])
+                      .slice(0, 2)
+                      .join('')}
+                  </span>
+                  <span>{name}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <aside className="facts" aria-label="Film details">
+            <dl>
+              <div>
+                <dt>Director</dt>
+                <dd>{film.director}</dd>
+              </div>
+              <div>
+                <dt>Released</dt>
+                <dd>{dateFormat.format(new Date(film.releaseDate))}</dd>
+              </div>
+              <div>
+                <dt>Runtime</dt>
+                <dd>{formatRuntime(film.runtimeMinutes)}</dd>
+              </div>
+              <div>
+                <dt>Genres</dt>
+                <dd>{film.genres.join(', ')}</dd>
+              </div>
+              <div>
+                <dt>Rating</dt>
+                <dd>{film.tmdbRating.toFixed(1)} / 10 on TMDB</dd>
+              </div>
+            </dl>
+          </aside>
+        </div>
+
+        {/* key: a new film gets a fresh form instead of reusing the last film's text. */}
+        <Reviews key={film.id} movieId={film.id} movieTitle={film.title} />
+      </div>
+
+      {similar.status === 'success' && similar.data.length > 0 && (
+        <MovieRow number={1} title="More like this" variant="poster" movies={similar.data} />
+      )}
+
+      <SiteFooter />
+
+      <TrailerModal movie={trailerOpen ? film : null} onClose={() => setTrailerOpen(false)} />
+    </>
+  );
+}
+
+const rise = {
+  hidden: { opacity: 0, y: 24 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.8, ease: EASE } },
+};

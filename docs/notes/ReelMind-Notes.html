@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ReelMind Study Guide</title>
+
+<style>
+  :root { --bg:#0b0b0c; --panel:#141416; --panel2:#1b1b1e; --text:#e9e5de; --muted:#9a948c; --line:#2a2a2e; --red:#ff3155; --gold:#ffd000; --code:#0f0f11; --green:#3ec47a; }
+  :root[data-theme='light'] { --bg:#faf8f5; --panel:#ffffff; --panel2:#f2eee8; --text:#1c1c1e; --muted:#6b6b70; --line:#e2ddd5; --code:#17171a; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.65 'Segoe UI', system-ui, Arial, sans-serif; }
+  a { color: var(--red); }
+  .topbar { position:sticky; top:0; z-index:20; display:flex; align-items:center; gap:12px; padding:10px 18px; background:color-mix(in srgb,var(--bg) 88%,transparent); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
+  .topbar strong { letter-spacing:.04em; }
+  .topbar .grow { flex:1; }
+  .btn { border:1px solid var(--line); background:var(--panel); color:var(--text); padding:7px 12px; border-radius:8px; font:inherit; font-size:.85rem; cursor:pointer; }
+  .btn:hover { border-color:var(--red); }
+  #menuBtn { display:none; }
+  .layout { display:grid; grid-template-columns: 250px minmax(0,1fr); max-width:1180px; margin:0 auto; }
+  nav.toc { position:sticky; top:58px; align-self:start; max-height:calc(100vh - 58px); overflow:auto; padding:22px 12px 22px 18px; }
+  nav.toc a { display:block; padding:7px 12px; margin:2px 0; border-left:2px solid var(--line); color:var(--muted); text-decoration:none; font-size:.92rem; }
+  nav.toc a:hover { color:var(--text); }
+  nav.toc a.active { color:var(--text); border-left-color:var(--red); background:var(--panel); }
+  main { padding:10px 26px 80px; min-width:0; }
+  .cover { padding:34px 0 6px; }
+  .eyebrow { color:var(--red); font-weight:700; letter-spacing:.3em; font-size:.75rem; text-transform:uppercase; }
+  h1 { font-size:clamp(2.2rem,6vw,3.4rem); margin:4px 0 6px; letter-spacing:-.02em; }
+  .meta { color:var(--muted); font-size:.92rem; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:14px; margin:18px 0; overflow:hidden; }
+  section > h2 { margin:0; padding:16px 20px; font-size:1.2rem; cursor:pointer; display:flex; align-items:center; justify-content:space-between; user-select:none; }
+  section > h2::after { content:'−'; color:var(--red); font-size:1.4rem; line-height:1; }
+  section.collapsed > h2::after { content:'+'; }
+  section > .body { padding:0 20px 18px; }
+  section.collapsed > .body { display:none; }
+  h3 { margin:22px 0 4px; font-size:1.02rem; }
+  p { margin:8px 0; }
+  ul, ol { padding-left:22px; } li { margin:5px 0; }
+  code { font:.86em Consolas, monospace; background:var(--panel2); padding:1px 6px; border-radius:4px; }
+  pre { font:.85rem/1.5 Consolas, monospace; background:var(--code); color:#f2eee8; padding:14px 16px; border-radius:10px; overflow:auto; }
+  .tablewrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0; font-size:.92rem; }
+  th { text-align:left; background:var(--panel2); padding:8px 10px; font-size:.78rem; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  td { padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  tr.hide { display:none; }
+  .box { border-left:4px solid var(--red); background:var(--panel2); padding:10px 14px; border-radius:0 8px 8px 0; margin:14px 0; }
+  .box.tip { border-color:var(--gold); }
+  .tag { display:inline-block; font-size:.7rem; font-weight:700; padding:2px 9px; border-radius:99px; background:var(--red); color:#050505; }
+  .tag.done { background:var(--green); } .tag.next { background:var(--muted); }
+  .search { width:100%; padding:11px 14px; margin:10px 0 4px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--text); font:inherit; }
+  .search:focus { outline:2px solid var(--red); border-color:transparent; }
+  .count { color:var(--muted); font-size:.85rem; }
+  .progress { height:6px; background:var(--panel2); border-radius:9px; overflow:hidden; margin:8px 0 2px; }
+  .progress span { display:block; height:100%; width:0; background:var(--red); transition:width .3s; }
+  input.tick { width:18px; height:18px; accent-color:var(--red); margin-right:8px; vertical-align:middle; }
+  tr.done-row td { opacity:.5; }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.toc { position:fixed; inset:52px 0 0 0; z-index:15; background:var(--bg); display:none; padding:16px; max-height:none; }
+    nav.toc.open { display:block; }
+    #menuBtn { display:inline-block; }
+    main { padding:6px 14px 70px; }
+    section > .body { padding:0 14px 16px; }
+    /* tables become stacked cards on phones */
+    table, thead, tbody, tr, td { display:block; }
+    thead, tr:has(> th) { display:none; }
+    tr { background:var(--panel2); border-radius:10px; margin:10px 0; padding:6px 4px; }
+    td { border:0; padding:5px 12px; }
+    td[data-label]::before { content:attr(data-label); display:block; font-size:.7rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  }
+</style>
+
+</head>
+<body>
+
+
+<div class="topbar">
+  <button class="btn" id="menuBtn" aria-label="Contents">&#9776;</button>
+  <strong>ReelMind guide</strong><span class="grow"></span>
+  <button class="btn" id="toggleAll">Collapse all</button>
+  <button class="btn" id="theme">Light</button>
+</div>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Contents"></nav>
+<main>
+<div class="cover">
+  <div class="eyebrow">Study guide</div>
+  <h1>ReelMind</h1>
+  <p class="meta">A movie discovery, logging and analytics app, built to learn backend engineering.<br />
+  Living document &middot; last updated <strong>2026-12-20</strong> &middot; updated after every feature.</p>
+</div>
+
+
+<section id="1-what-reelmind-is-and-why-we-build-it-this-way"><h2>1. What ReelMind is, and why we build it this way</h2><div class="body">
+<p>ReelMind lets people browse films, search and filter them, keep a watchlist, rate and review films, and log what they watched. The goal is not only the app. It is to learn how <em>real</em> backend systems are built, so every part is built the way a professional team would build it, one stage at a time, with the problem first and the tool second.</p>
+
+<pre>
+  Browser (React)  ──►  api/ layer  ──►  FastAPI  ──►  PostgreSQL
+  what users see        the only place     (next phase)   data on disk
+                        data comes from
+</pre>
+
+<div class="box"><strong>Where is the data today?</strong> The frontend reads 14 mock films from <code>src/data/mockMovies.ts</code> and saves the watchlist in the browser's <code>localStorage</code>. The PostgreSQL database exists on this computer with 8 empty tables, but nothing talks to it yet. The backend connects on roadmap Day 3. Only <code>schema.sql</code> is in git; the rows never are.</div></div></section>
+<section id="2-the-database"><h2>2. The database</h2><div class="body">
+<p>PostgreSQL 17 runs as a Windows service. Its files live in its own data directory on disk, not in the project folder. Eight tables:</p>
+<div class="tablewrap"><table>
+  <tr><th>Table</th><th>Holds</th><th>Key decision</th></tr>
+  <tr><td>users</td><td>username, email, password hash</td><td>Usernames case-sensitive; the API lowercases emails. Only a <em>hash</em> of the password is ever stored.</td></tr>
+  <tr><td>movies</td><td>title, overview, year, runtime, poster, ratings</td><td><code>tmdb_id</code> is UNIQUE so re-importing from TMDB can't duplicate a film.</td></tr>
+  <tr><td>genres, movie_genres</td><td>genre names, and the link between films and genres</td><td>Many-to-many needs a <em>link table</em> with a composite primary key.</td></tr>
+  <tr><td>ratings</td><td>1&ndash;10 score per user per film</td><td><code>UNIQUE (user_id, movie_id)</code>: one rating each; <code>CHECK</code> keeps it in range.</td></tr>
+  <tr><td>reviews</td><td>written text per user per film</td><td>Separate from ratings: a user can rate without writing.</td></tr>
+  <tr><td>watchlist</td><td>films a user wants to see</td><td>Unique pair. A film may be in the watchlist and the diary at once.</td></tr>
+  <tr><td>diary</td><td>a film watched on a date</td><td>No unique pair: rewatches are allowed. Count films with <code>COUNT(DISTINCT movie_id)</code>.</td></tr>
+</table></div>
+
+<h3>Concepts you used</h3>
+<ul>
+  <li><strong>Primary key</strong>: the unique id of a row. <code>SERIAL</code> hands them out from a sequence, so gaps (1, 2, 4) are normal after deletes.</li>
+  <li><strong>Foreign key</strong>: a column that must match a row in another table. <code>ON DELETE CASCADE</code> deletes the children with the parent (delete a user, delete their reviews). <code>RESTRICT</code> blocks the delete instead.</li>
+  <li><strong>UNIQUE / CHECK</strong>: rules the database enforces even if the app has a bug. The database is the last line of defence.</li>
+  <li><strong>NULL</strong> means "unknown", not zero. Test it with <code>IS NULL</code>. <code>COUNT(*)</code> counts rows; <code>COUNT(col)</code> skips NULLs.</li>
+  <li><strong>Upsert</strong>: <code>INSERT ... ON CONFLICT DO UPDATE</code> inserts, or updates if the unique pair already exists. This is how "change my rating" will work.</li>
+  <li><strong>DROP vs DELETE vs TRUNCATE</strong>: remove the table, remove chosen rows, remove all rows.</li>
+  <li><strong>Index</strong>: a sorted lookup structure that makes a query fast, e.g. <code>diary (user_id, watched_on)</code> for "my diary, newest first".</li>
+</ul></div></section>
+<section id="3-the-frontend"><h2>3. The frontend</h2><div class="body">
+<p>Vite + React 19 + TypeScript, react-router-dom 7, <code>motion</code> for animation, plain CSS with design tokens (CSS variables in <code>tokens.css</code>). No UI library, so the design is ours. Palette: black #050505, charcoal #111, red #FF3155, gold #FFD000, no purple.</p>
+
+<h3>Folder map</h3>
+<pre>
+src/
+  api/          the ONLY place the UI gets data (mock now, fetch() later)
+  components/   reusable pieces: Sidebar, Hero, MovieCard, MovieRow,
+                Topbar, SearchBar, SearchResults, PageHeader, BarChart, StarRating, Tilt,
+                Reviews, Auth (login/sign-up), FilterChip, Modal, ...
+  context/      shared state (watchlist, pretend sign-in)
+  data/         mock films
+  hooks/        useAsync, useDebouncedValue, useSearchFilters,
+                useMediaQuery, useDismiss, useDragScroll, useLocalStorage
+  pages/        one per route: Home, Watchlist, Analytics, Profile, ...
+  styles/       tokens.css (design tokens), global.css
+  types/        the Movie shape
+</pre>
+
+<h3>React concepts, with the place we used each</h3>
+<div class="tablewrap"><table>
+  <tr><th>Concept</th><th>What it means</th><th>Where</th></tr>
+  <tr><td>Component + props</td><td>A function that returns UI. Props are its inputs; data flows <em>down</em>.</td><td><code>MovieCard</code> takes <code>movie</code> and <code>variant</code>, so one component draws every poster.</td></tr>
+  <tr><td>Events up</td><td>A child reports clicks through a callback prop.</td><td><code>FilterChip</code> knows nothing about genres; it just calls <code>onToggle</code>.</td></tr>
+  <tr><td>State</td><td>Values React remembers; changing one re-renders.</td><td>Sidebar collapsed, search text, filter drawer open.</td></tr>
+  <tr><td>Derived state</td><td>If you can compute it, don't store it.</td><td>The film list is computed from the filters; "loading" is derived inside <code>useAsync</code>.</td></tr>
+  <tr><td>Effect</td><td>Code that syncs React with the outside world (timers, URL, network).</td><td>Debounce timer, writing the search to the URL, <code>"/"</code> shortcut.</td></tr>
+  <tr><td>Context</td><td>Shared state without passing props through every level.</td><td><code>WatchlistProvider</code>: the card button, sidebar badge and watchlist page all share it.</td></tr>
+  <tr><td>Custom hook</td><td>Reusable logic extracted into a function that starts with <code>use</code>.</td><td><code>useAsync</code> (loading/success/error), <code>useDebouncedValue</code>, <code>useSearchFilters</code>.</td></tr>
+  <tr><td>Controlled input</td><td>The input's value lives in React state.</td><td>The search box: <code>value={text}</code> + <code>onChange</code>.</td></tr>
+  <tr><td>Routing</td><td>URL decides which page renders; a layout route keeps the sidebar.</td><td><code>AppShell</code> wraps Home, Watchlist, Profile, <code>/movie/:id</code>.</td></tr>
+  <tr><td>URL as state</td><td>Filters stored in the query string.</td><td><code>/?q=nolan&amp;decade=2010</code>: survives refresh, back button works, shareable.</td></tr>
+  <tr><td>Reading vs changing URL state</td><td>One hook only <em>reads</em> the filters; another only <em>changes</em> them.</td><td><code>useSearchFilters()</code> reads <code>?q=&amp;genre=</code>; <code>useSearchActions()</code> navigates. The header can search from any page because changing always goes to <code>/</code>.</td></tr>
+  <tr><td>Adjust state during render</td><td>Syncing local state to a prop without an effect.</td><td>The header search box follows the URL when Back or "Clear all" changes it from outside.</td></tr>
+  <tr><td>useSyncExternalStore</td><td>React's tool for reading something outside React and re-rendering when it changes.</td><td><code>useMediaQuery</code> reads the browser's screen width.</td></tr>
+  <tr><td>Click-outside / Escape</td><td>A reusable hook that closes popups.</td><td><code>useDismiss</code> for the filter panel and profile menu.</td></tr>
+  <tr><td>Flex column layout</td><td>Let content decide height; siblings stack instead of being pinned.</td><td>The hero: copy and thumbnail reel are siblings, so they can't overlap.</td></tr>
+  <tr><td>Aggregation in the API layer</td><td>The page receives finished numbers, not raw rows.</td><td><code>api/analytics.ts</code> counts, sums and groups; later this is SQL behind <code>GET /me/analytics</code>.</td></tr>
+  <tr><td>Hover vs touch</td><td>A finger can't hover. Hover styles wrapped in <code>@media (hover: hover)</code> so a tap doesn't leave an element "stuck" lifted.</td><td>Every <code>:hover</code> rule; the card's lift is also off in JS for touch (<code>useMediaQuery</code>).</td></tr>
+  <tr><td>Layered depth</td><td>Depth comes from several cheap layers: stacked shadows, a blurred copy of the artwork behind the card (aura), a floor shadow, a rim light, a sweeping sheen.</td><td><code>MovieCard.css</code></td></tr>
+  <tr><td>Component per concern</td><td>One component owns one job, so every page stays consistent.</td><td><code>PageHeader</code> (every page title), <code>Tilt</code> (3D tilt), <code>StarRating</code>.</td></tr>
+  <tr><td>Persisting UI state</td><td>A <code>useLocalStorage</code> hook = <code>useState</code> that survives refresh; stand-in for a server.</td><td>Reactions, your reviews, the pretend user.</td></tr>
+  <tr><td>Form validation pattern</td><td>Show errors only after a field was touched or submit was tried; keep server errors separate; show loading, error and success states.</td><td>Reviews form, login and sign-up.</td></tr>
+  <tr><td>Accessible custom controls</td><td>A star rating is a <code>radiogroup</code> with arrow-key support; chart has a table view; dialogs trap Escape and restore focus.</td><td><code>StarRating</code>, <code>BarChart</code>, <code>Modal</code>.</td></tr>
+  <tr><td>Fake auth boundary</td><td>Pretend login lives only in <code>api/auth.ts</code>; the UI calls it exactly as it will call the real API. No password is ever stored.</td><td>Demo triggers: password <code>wrong</code> fails; email <code>taken@example.com</code> is "taken".</td></tr>
+  <tr><td>Measuring performance</td><td>Sample frame times with <code>requestAnimationFrame</code> and compare with an effect switched off.</td><td>Found the film-grain layer was the biggest cost.</td></tr>
+  <tr><td>Debounce</td><td>Wait until the user stops typing before acting.</td><td>250 ms before the search runs; later it saves real API calls.</td></tr>
+  <tr><td>API layer</td><td>All data access in one folder.</td><td><code>api/movies.ts</code>. When FastAPI exists, only these bodies change.</td></tr>
+</table></div>
+
+<div class="box tip"><strong>The 2.5D effects</strong> are CSS 3D transforms (<code>perspective</code>, <code>rotateX/Y</code>, <code>translateZ</code>) driven by pointer position, plus parallax layers in the hero. They are cosmetic, so they switch off for users who set <em>reduce motion</em> in their OS (<code>MotionConfig reducedMotion="user"</code>). Accessibility is a requirement, not a bonus.</div></div></section>
+<section id="4-what-has-been-built"><h2>4. What has been built</h2><div class="body">
+<div class="tablewrap"><table>
+  <tr><th>Stage</th><th>Result</th><th></th></tr>
+  <tr><td>Day 1 &ndash; database</td><td>SQL practice, 8-table MVP schema, <code>schema.sql</code> applied to the local database</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Frontend 1&ndash;2</td><td>Design system, collapsible sidebar, route transitions, film grain, 3D hero, tilt cards, bending carousel rows, trailer modal, watchlist (saved in the browser)</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Frontend 3</td><td>Search + genre/decade/rating filters, state in the URL. <strong>Then merged into the home page</strong>: the Discover page was removed, searching replaces the hero and rows with results, and <code>/discover</code> redirects to <code>/</code>.</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Frontend 4</td><td><strong>Header</strong>: the search bar moved into a top header with a filters popover and a profile menu (works from every page). <strong>Analytics</strong> page (stat tiles, watch-activity and genre bar charts with tooltips and a table view, recent watches, your reviews) and a separate <strong>Profile</strong> page (personal info, account, preferences, validation). Hero rebuilt as a flex column. Tested at 1440, 768 and 375 px with no horizontal overflow.</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Frontend 5</td><td><strong>Depth pass</strong>: card aura, floor shadow, rim light and sheen; drifting red light in the hero; button sheen and press states; sidebar hover polish; shared <code>PageHeader</code>; scroll-reveal panels; mouse drag on carousels. Measured, and cut hover frame time by a third.</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Frontend 6</td><td><strong>Touch review</strong>: hover effects only where hover exists, 44px tap targets, no tap delay, card lift off on touch. Tested with touch emulation.</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Frontend 7</td><td><strong>Movie details page</strong>: backdrop with parallax, tilting poster, cast, facts, trailer, watchlist, like/dislike, <strong>reviews</strong> (rating, validation, loading/success states, edit/delete, persisted), and similar films.</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Frontend 8</td><td><strong>Login and sign-up UI</strong> (pretend): modal with animated tab switch, password show/hide, strength meter, validation, loading, error and success; guest vs signed-in menu. Becomes a bottom sheet on phones.</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Next</td><td>Frontend is feature-complete for the brief. Backend phase: FastAPI, SQLAlchemy, Alembic migrations, TMDB seed, real auth. Then connect the frontend by changing only the <code>api/</code> files.</td><td><span class="tag next">planned</span></td></tr>
+</table></div></div></section>
+<section id="5-problems-we-hit-and-how-we-fixed-them"><h2>5. Problems we hit and how we fixed them</h2><div class="body"><input class="search" id="bugSearch" type="search" placeholder="Search problems (e.g. foreign key, effect, hero)..." /><div class="count" id="bugCount"></div>
+<p>Every bug teaches how the system really works. For each: what it did, why it blocked us, the fix.</p>
+
+<h3>Database and tooling</h3>
+<div class="tablewrap"><table>
+  <tr><th>Problem</th><th>What it does / why it blocks</th><th>Fix</th></tr>
+  <tr><td>PowerShell command typed inside psql, and SQL pasted into PowerShell</td><td>They are two different programs with different languages. The wrong one rejects the text with a syntax error.</td><td>Check the prompt: <code>PS&gt;</code> is PowerShell, <code>reelmind=#</code> is psql.</td></tr>
+  <tr><td>Unclosed quote, prompt shows <code>'#</code></td><td>psql keeps waiting for the closing quote, so the statement is never sent and nothing is inserted.</td><td>Ctrl+C to cancel, retype with matched quotes.</td></tr>
+  <tr><td>Foreign key error when dropping or deleting</td><td>A child row still points at the parent, so the database refuses (it protects the data).</td><td>Drop children first (the order in <code>schema.sql</code>), or use <code>ON DELETE CASCADE</code>.</td></tr>
+  <tr><td><code>duplicate key ... ratings_user_id_movie_id_key</code></td><td>Not a bug: the UNIQUE rule did its job and stopped a second rating by the same user for the same film.</td><td>Use an upsert (<code>ON CONFLICT DO UPDATE</code>) when the intent is "set my rating".</td></tr>
+  <tr><td>Test reviews pointed at the wrong film</td><td>Ids come from the sequence and don't match what you assume.</td><td>Look the ids up before inserting.</td></tr>
+  <tr><td><code>-f backend/sql/schema.sql</code> "no such file"</td><td>The path is relative to the folder you are in.</td><td>Run from the project root, or use <code>-f schema.sql</code> inside <code>backend\sql</code>.</td></tr>
+  <tr><td><code>return updated.model_dump</code> in <code>backend/main.py</code></td><td>Missing <code>()</code>: returns the <em>method itself</em>, not the data, so the response is wrong or errors.</td><td>Call it: <code>model_dump()</code>. (Your task; check it is fixed.)</td></tr>
+</table></div>
+
+<h3>Frontend</h3>
+<div class="tablewrap"><table>
+  <tr><th>Problem</th><th>What it does / why it blocks</th><th>Fix</th></tr>
+  <tr><td><code>setState</code> called directly inside an effect (in <code>useAsync</code>)</td><td>Triggers an extra render on every change ("cascading renders"): slower, and flashes stale data.</td><td>Store the result with the inputs it belongs to and <em>derive</em> loading by comparing inputs.</td></tr>
+  <tr><td>A ref written during render (Modal)</td><td>Render must be pure; writing there behaves unpredictably when React re-renders or pauses.</td><td>Move the write into an effect.</td></tr>
+  <tr><td>Lint warning on the dependency list of <code>useAsync</code></td><td>The linter can't verify a list passed in by the caller.</td><td>An explained suppression comment on the exact reported line.</td></tr>
+  <tr><td>Save button placed inside the card's <code>&lt;Link&gt;</code></td><td>Clicking it would also open the film (the click bubbles up), and a button inside a link is invalid HTML and confusing for screen readers.</td><td>Make them siblings; CSS positions the button over the poster.</td></tr>
+  <tr><td>Hero text invisible in test screenshots</td><td>Headless "virtual time" screenshots break animations: a false alarm, not an app bug.</td><td>Test in real time with Playwright driving Edge.</td></tr>
+  <tr><td>Hero "View trailer" button collided with the thumbnail reel (Spider-Verse slide)</td><td>The copy area had a fixed height and a fixed 190px bottom padding, and the reel was <code>position: absolute</code> at the bottom. A long title wraps to more lines, grows past the padding and runs into the reel. It depends on the content, so only some slides broke.</td><td>Make the hero a flex column: copy and reel are normal siblings and the hero's height is a <em>minimum</em>. Verified on all 5 slides at 3 screen sizes by comparing bounding boxes.</td></tr>
+  <tr><td>Header logo took 149px on phones</td><td>"Compact" only faded the word out (the sidebar clips it), so it still reserved its width and squeezed the search box to 90px.</td><td>Use the full logo and hide the word with CSS under 520px.</td></tr>
+  <tr><td>Chart tooltip made the page scroll sideways (768px)</td><td>The tooltip for the longest horizontal bar sat to the right of a full-width bar, outside the page. Overflow is only visible by testing at several widths.</td><td>Anchor the tooltip above the end of its own bar.</td></tr>
+  <tr><td>Search could navigate away from a page by itself</td><td>The effect that writes the search text to the URL re-ran when the router's <code>navigate</code> changed (every page change), sending you back to Home.</td><td>Remember the last text sent in a ref and skip when unchanged.</td></tr>
+  <tr><td>Tapping a card on a phone left it "lifted"</td><td>Phones fire <code>:hover</code> on tap and keep it until you tap elsewhere ("sticky hover"), so the lift, glow and overlay stuck on.</td><td>Scope hover styles to <code>@media (hover: hover)</code> and gate the JS lift with <code>useMediaQuery</code>. Verified with touch emulation.</td></tr>
+  <tr><td>After scoping hover, an active chip lost its red border when hovered</td><td>Moving hover rules to the end of the file made them <em>later</em> than the "pressed" rule; with equal specificity, the later rule wins.</td><td>Exclude the active state: <code>.chip:not([aria-pressed='true']):hover</code>. Lesson: CSS order is part of the logic.</td></tr>
+  <tr><td>"44px touch target" rules had no effect</td><td>Component stylesheets load <em>after</em> the global one and won the tie.</td><td>Raise specificity (<code>.card .card__save</code>) in the touch block, then re-measure.</td></tr>
+  <tr><td>Hover felt slow (about 55ms per frame)</td><td>The film-grain layer was 4x the screen size and was repainted constantly. Found by measuring with each effect switched off.</td><td>Shrink it to the screen plus 40px. Hover cost dropped to about 35ms, p95 from 99 to 50ms.</td></tr>
+  <tr><td>Page titles hid under the new floating header</td><td>The header floats over the page, but one page still used the old 64px top padding.</td><td>One shared <code>.page</code> padding (120px) and <code>PageHeader</code>; test asserts every title sits below the header.</td></tr>
+  <tr><td>A film page kept the previous film's review text</td><td>Same component, new URL: React reuses it and keeps its state.</td><td>Give it a <code>key={film.id}</code> so a new film means a fresh form.</td></tr>
+  <tr><td>Search bar overlapped the hero's thumbnails</td><td>A negative margin pulled the bar up over the hero's bottom controls, hiding them.</td><td>Place the bar below the hero with a normal margin.</td></tr>
+  <tr><td>Search box stays stale after the Back button</td><td>The box keeps its own copy of the text while you type, so a URL change from Back doesn't update it.</td><td>Fixed: the header box now follows the URL when the change comes from outside.</td></tr>
+</table></div>
+
+<h3>Setup warnings that are not problems</h3>
+<ul>
+  <li><strong>"LF will be replaced by CRLF"</strong>: Git converting line endings on Windows. Harmless.</li>
+  <li><strong>"This repository moved"</strong> after a push: GitHub renamed <code>ReelMind</code> to <code>Reelmind</code> and redirects. Update with <code>git remote set-url</code>.</li>
+</ul></div></section>
+<section id="6-how-real-teams-protect-code-and-data"><h2>6. How real teams protect code and data</h2><div class="body">
+<div class="tablewrap"><table>
+  <tr><th>Concern</th><th>Real practice</th><th>In ReelMind</th></tr>
+  <tr><td>Code</td><td>Git + GitHub</td><td>Done. Push often; unpushed work is the only thing a dead laptop destroys.</td></tr>
+  <tr><td>Same setup everywhere</td><td>Docker, lockfiles, a README</td><td>Docker comes in the "ship it" phase.</td></tr>
+  <tr><td>Table structure</td><td>Versioned migrations (Alembic)</td><td>Replaces hand-run <code>schema.sql</code> on Day 2.</td></tr>
+  <tr><td>Data</td><td>Never in git. Seed scripts locally; managed database with automatic backups in production</td><td>TMDB seed script on Day 2; managed Postgres at deploy.</td></tr>
+  <tr><td>Secrets</td><td>Never in git: <code>.env</code> locally, a secrets manager in production</td><td><code>.env</code> is gitignored. The local dev password must never be used on a deployed database.</td></tr>
+  <tr><td>Deploying</td><td>CI runs tests, CD builds an image and deploys</td><td>GitHub Actions in the "ship it" phase.</td></tr>
+</table></div></div></section>
+<section id="7-what-to-learn-in-order"><h2>7. What to learn, in order</h2><div class="body"><div class="progress"><span id="learnBar"></span></div><div class="count" id="learnCount"></div>
+<p>You don't need all of this up front. Each item shows up in ReelMind when the project needs it.</p>
+<div class="tablewrap"><table>
+  <tr><th>Layer</th><th>Learn</th><th>When it appears</th></tr>
+  <tr><td>Foundations</td><td>Git and GitHub, terminal basics, HTTP and REST (methods, status codes, JSON), how the web works</td><td>Now</td></tr>
+  <tr><td>Database</td><td>SQL (joins, aggregates, indexes, transactions), PostgreSQL, normalisation</td><td>Now (Day 1)</td></tr>
+  <tr><td>Backend core</td><td>Python (types, async), FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, pytest</td><td>Roadmap Days 2&ndash;5</td></tr>
+  <tr><td>Security</td><td>Password hashing (Argon2), JWT + refresh tokens, CORS, input validation, SQL injection</td><td>Auth day</td></tr>
+  <tr><td>Frontend</td><td>HTML/CSS (flexbox, grid, custom properties), TypeScript, React hooks, React Router, animation with Motion</td><td>Ongoing</td></tr>
+  <tr><td>Shipping</td><td>Docker and compose, GitHub Actions (CI/CD), Linux basics, AWS (EC2 or ECS, RDS, S3, IAM), HTTPS, environment variables</td><td>Phase 2</td></tr>
+  <tr><td>Performance</td><td>Redis caching and invalidation, query tuning with <code>EXPLAIN</code>, pagination</td><td>Phase 3</td></tr>
+  <tr><td>Robustness</td><td>Background jobs (Celery/ARQ), rate limiting, retries, idempotency, logging and monitoring</td><td>Phases 4&ndash;5</td></tr>
+  <tr><td>Big picture</td><td>System design basics: load balancing, replicas, CDN, caching layers, the CAP trade-offs</td><td>Phase 5 and interviews</td></tr>
+</table></div>
+
+<div class="box"><strong>Next update:</strong> this guide gets a new row in section 4 and new entries in section 5 whenever we add a feature or fix a bug.</div></div></section>
+</main></div>
+<script>
+const $ = (q, el=document) => el.querySelector(q), $$ = (q, el=document) => [...el.querySelectorAll(q)];
+
+// theme
+const root = document.documentElement;
+root.dataset.theme = localStorage.getItem('rm.theme') || 'dark';
+const themeBtn = $('#theme'); const syncTheme = () => themeBtn.textContent = root.dataset.theme === 'dark' ? 'Light' : 'Dark';
+syncTheme();
+themeBtn.onclick = () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('rm.theme', root.dataset.theme); syncTheme(); };
+
+// table of contents + collapsible sections
+const toc = $('#toc');
+$$('main > section').forEach(sec => {
+  const a = document.createElement('a'); a.href = '#' + sec.id; a.textContent = $('h2', sec).textContent;
+  a.onclick = () => { sec.classList.remove('collapsed'); toc.classList.remove('open'); };
+  toc.appendChild(a);
+  $('h2', sec).onclick = () => sec.classList.toggle('collapsed');
+});
+$('#menuBtn').onclick = () => toc.classList.toggle('open');
+let allCollapsed = false;
+$('#toggleAll').onclick = e => { allCollapsed = !allCollapsed; $$('main > section').forEach(s => s.classList.toggle('collapsed', allCollapsed)); e.target.textContent = allCollapsed ? 'Expand all' : 'Collapse all'; };
+const links = $$('a', toc);
+$$('main > section').forEach(sec => new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting) links.forEach(l => l.classList.toggle('active', l.hash === '#' + sec.id));
+}), { rootMargin: '-25% 0px -65% 0px' }).observe(sec));
+
+// label cells so tables can turn into cards on phones
+$$('table').forEach(t => { const heads = $$('th', t).map(h => h.textContent); $$('tbody tr, tr', t).forEach(tr => $$('td', tr).forEach((td, i) => { if (heads[i]) td.dataset.label = heads[i]; })); });
+
+// problem search
+const bugSec = $$('main > section').find(s => s.id.startsWith('5-'));
+if (bugSec) {
+  const rows = $$('tr', bugSec).filter(r => $('td', r));
+  const count = $('#bugCount'); const update = () => { const n = rows.filter(r => !r.classList.contains('hide')).length; count.textContent = n + ' of ' + rows.length + ' shown'; };
+  $('#bugSearch').oninput = e => { const q = e.target.value.toLowerCase(); rows.forEach(r => r.classList.toggle('hide', q && !r.textContent.toLowerCase().includes(q))); update(); };
+  update();
+}
+
+// learning checklist, remembered in this browser
+const learnSec = $$('main > section').find(s => s.id.startsWith('7-'));
+if (learnSec) {
+  const rows = $$('tr', learnSec).filter(r => $('td', r));
+  const saved = JSON.parse(localStorage.getItem('rm.learn') || '{}');
+  const bar = $('#learnBar'), cnt = $('#learnCount');
+  const render = () => { const done = rows.filter((r, i) => saved[i]).length; bar.style.width = (100 * done / rows.length) + '%'; cnt.textContent = done + ' of ' + rows.length + ' topics comfortable'; };
+  rows.forEach((r, i) => {
+    const cell = $('td', r); const box = document.createElement('input'); box.type = 'checkbox'; box.className = 'tick'; box.checked = !!saved[i]; box.setAttribute('aria-label', 'Mark as learned');
+    r.classList.toggle('done-row', box.checked);
+    box.onchange = () => { saved[i] = box.checked; localStorage.setItem('rm.learn', JSON.stringify(saved)); r.classList.toggle('done-row', box.checked); render(); };
+    cell.prepend(box);
+  });
+  render();
+}
+</script>
+</body></html>

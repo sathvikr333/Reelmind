@@ -3,6 +3,7 @@ import { getMoviesByIds } from '../api/movies';
 import { useWatchlist } from '../context/watchlistContext';
 import { useAsync } from '../hooks/useAsync';
 import { MovieCard } from '../components/MovieCard/MovieCard';
+import { PageHeader } from '../components/PageHeader/PageHeader';
 import { ComingSoon } from '../components/ComingSoon/ComingSoon';
 import './WatchlistPage.css';
 
@@ -23,13 +24,8 @@ export function WatchlistPage() {
   }
 
   return (
-    <section className="watchlist">
-      <header className="watchlist__head">
-        <p className="watchlist__eyebrow">Your watchlist</p>
-        <h1 className="watchlist__title">
-          {ids.length} {ids.length === 1 ? 'film' : 'films'} to watch
-        </h1>
-      </header>
+    <section className="page watchlist">
+      <PageHeader eyebrow="Your watchlist" title={`${ids.length} ${ids.length === 1 ? 'film' : 'films'} to watch`} />
 
       {saved.status === 'success' && (
         <div className="watchlist__grid">

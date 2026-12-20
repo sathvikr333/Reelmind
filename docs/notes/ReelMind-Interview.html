@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ReelMind: Interview Q&amp;A</title>
+<style>
+  :root { --bg:#0b0b0c; --panel:#141416; --panel2:#1b1b1e; --text:#e9e5de; --muted:#9a948c; --line:#2a2a2e; --red:#ff3155; --gold:#ffd000; --green:#3ec47a; }
+  :root[data-theme='light'] { --bg:#faf8f5; --panel:#ffffff; --panel2:#f2eee8; --text:#1c1c1e; --muted:#6b6b70; --line:#e2ddd5; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.65 'Segoe UI', system-ui, Arial, sans-serif; }
+  .topbar { position:sticky; top:0; z-index:10; display:flex; align-items:center; gap:10px; padding:10px 18px; background:color-mix(in srgb,var(--bg) 90%,transparent); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
+  .topbar strong { flex:1; letter-spacing:.04em; }
+  .btn { border:1px solid var(--line); background:var(--panel); color:var(--text); padding:7px 12px; border-radius:8px; font:inherit; font-size:.85rem; cursor:pointer; min-height:36px; }
+  .btn:hover, .btn.on { border-color:var(--red); }
+  main { max-width:900px; margin:0 auto; padding:10px 18px 90px; }
+  .eyebrow { color:var(--red); font-weight:700; letter-spacing:.3em; font-size:.75rem; text-transform:uppercase; margin-top:30px; }
+  h1 { font-size:clamp(2rem,6vw,3rem); margin:4px 0 6px; letter-spacing:-.02em; }
+  .meta { color:var(--muted); font-size:.92rem; }
+  .box { border-left:4px solid var(--gold); background:var(--panel2); padding:10px 14px; border-radius:0 8px 8px 0; margin:16px 0; font-size:.92rem; }
+  .controls { position:sticky; top:53px; z-index:9; background:var(--bg); padding:12px 0 8px; }
+  .search { width:100%; padding:12px 14px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); font:inherit; }
+  .search:focus { outline:2px solid var(--red); border-color:transparent; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 4px; }
+  .chip { border:1px solid var(--line); background:transparent; color:var(--muted); padding:6px 14px; border-radius:99px; font:inherit; font-size:.85rem; cursor:pointer; min-height:36px; }
+  .chip.on { border-color:var(--red); color:var(--text); background:color-mix(in srgb,var(--red) 16%,transparent); }
+  .stat { display:flex; flex-wrap:wrap; align-items:center; gap:12px; color:var(--muted); font-size:.85rem; }
+  .bar { flex:1; min-width:120px; height:6px; background:var(--panel2); border-radius:9px; overflow:hidden; }
+  .bar span { display:block; height:100%; width:0; background:var(--red); transition:width .3s; }
+  .qa { background:var(--panel); border:1px solid var(--line); border-radius:14px; margin:12px 0; overflow:hidden; }
+  .qa.done { border-color:color-mix(in srgb,var(--green) 55%,var(--line)); }
+  .qa summary { list-style:none; display:flex; gap:12px; align-items:flex-start; padding:16px 18px; cursor:pointer; font-weight:600; }
+  .qa summary::-webkit-details-marker { display:none; }
+  .qa summary::after { content:'+'; margin-left:auto; color:var(--red); font-size:1.4rem; line-height:1; }
+  .qa[open] summary::after { content:'−'; }
+  .num { color:var(--red); font-variant-numeric:tabular-nums; min-width:1.8em; }
+  .qa .ans { padding:0 18px 16px 18px; }
+  .qa .ans p { margin:8px 0; }
+  .qa .ans ul { padding-left:22px; margin:8px 0; }
+  .qa code { font:.86em Consolas, monospace; background:var(--panel2); padding:1px 6px; border-radius:4px; }
+  .qa pre { font:.84rem/1.5 Consolas, monospace; background:#0f0f11; color:#f2eee8; padding:12px 14px; border-radius:10px; overflow:auto; }
+  .tags { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:12px; padding-top:12px; border-top:1px dashed var(--line); font-size:.82rem; }
+  .tag { padding:2px 10px; border-radius:99px; font-size:.7rem; font-weight:700; background:var(--green); color:#050505; }
+  .tag.plan { background:var(--gold); }
+  .tag.cat { background:var(--panel2); color:var(--muted); font-weight:600; }
+  .know { margin-left:auto; display:flex; align-items:center; gap:8px; color:var(--muted); cursor:pointer; min-height:36px; }
+  .know input { width:18px; height:18px; accent-color:var(--green); }
+  .empty { color:var(--muted); text-align:center; padding:40px 0; }
+  .hide { display:none; }
+  @media (max-width:560px){ .qa summary { padding:14px; } .qa .ans { padding:0 14px 14px; } main { padding:6px 12px 90px; } .controls { top:53px; } }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <strong>ReelMind &middot; Interview prep</strong>
+  <button class="btn" id="shuffle">Shuffle</button>
+  <button class="btn" id="hideAns">Hide ready: off</button>
+  <button class="btn" id="theme">Light</button>
+</div>
+<main>
+  <div class="eyebrow">Interview Q&amp;A</div>
+  <h1>Questions this project invites</h1>
+  <p class="meta">Last updated 2026-12-20 &middot; grows every time we add a feature.</p>
+  <div class="box"><strong>Be honest about status.</strong> Each answer is tagged <span class="tag">built</span> (you can demo it) or <span class="tag plan">planned</span> (it is on the roadmap; say "I designed X and I'm implementing it", never "I built it"). Interviewers probe that line.</div>
+
+  <div class="controls">
+    <input class="search" id="q" type="search" placeholder="Search questions and answers..." />
+    <div class="chips" id="chips"></div>
+    <div class="stat"><span id="count"></span><div class="bar"><span id="barfill"></span></div><span id="known"></span></div>
+  </div>
+  <div id="list"></div>
+  <p class="empty hide" id="empty">No question matches that.</p>
+</main>
+
+<script>
+const QA = [
+/* ---------------- Project & architecture ---------------- */
+{ c:'Project', s:'built', q:'Walk me through ReelMind in one minute.',
+  a:`<p>ReelMind is a movie discovery and logging app: browse trending and top-rated films, search and filter, keep a watchlist, read and write reviews, see personal analytics. I built it as a learning project to practise how real systems are structured.</p>
+  <p>The frontend (React 19 + TypeScript + Vite) is finished against mock data, with an <code>api/</code> layer as the only data source. The database schema (PostgreSQL, 8 tables) is designed and applied. The next phase is a FastAPI backend with SQLAlchemy, Alembic migrations and real authentication.</p>` },
+{ c:'Project', s:'built', q:'Why did you put all data access in one <code>api/</code> folder?',
+  a:`<p>So components never know where data comes from. Today each function reads mock data and waits 400ms to imitate a network call; later each becomes a <code>fetch()</code> to FastAPI. Only those function bodies change, no component does.</p>
+  <p>It also keeps business rules in one place. For example <code>searchMovies</code> filters and <code>getAnalytics</code> aggregates there, mirroring SQL the backend will run.</p>` },
+{ c:'Project', s:'built', q:'Why build the frontend with mock data first?',
+  a:`<p>It lets you design and test every state (loading, empty, error, success) without waiting for a server, and it forces a clear contract: the <code>Movie</code> TypeScript type is what the JSON must look like. The fake latency makes loading states real so they get built, not forgotten.</p>
+  <p>Trade-off: mock data can hide real problems (slow queries, pagination, failures). I add fake delays and a rejection path to reduce that.</p>` },
+{ c:'Project', s:'built', q:'The database rows are not in git. How would a teammate get working data?',
+  a:`<p>Git carries code and the schema, never data. A teammate clones, creates the database and runs <code>schema.sql</code> (later <code>alembic upgrade head</code>), then runs a seed script that imports films from TMDB. Real user data never leaves production; locally you use seeded or fake data.</p>` },
+{ c:'Project', s:'plan', q:'What happens if your laptop dies?',
+  a:`<p>Code is on GitHub, so nothing important is lost. Local database rows are disposable practice data that a seed script recreates. In production the data lives in a managed Postgres (for example AWS RDS) with automated backups and point-in-time recovery, so no laptop ever holds the only copy. Rule: if losing it would hurt, it needs a second copy elsewhere.</p>` },
+{ c:'Project', s:'built', q:'What was the hardest bug, and what did it teach you?',
+  a:`<p>Good candidates, all real:</p>
+  <ul>
+  <li><strong>Hero overlap:</strong> a fixed-height area plus an absolutely positioned reel; long titles wrapped and collided. Fixed by making them flex siblings. Lesson: don't pin things that depend on content height.</li>
+  <li><strong>Sticky hover on phones:</strong> hover effects stayed on after a tap. Fixed with <code>@media (hover: hover)</code>. Lesson: test on the input type, not just the screen size.</li>
+  <li><strong>Cascade order:</strong> moving hover rules changed which rule won. Lesson: CSS order is part of the logic.</li></ul>` },
+
+/* ---------------- React & frontend ---------------- */
+{ c:'React', s:'built', q:'What is the difference between props and state?',
+  a:`<p>Props are inputs a parent passes down; a component can't change its own props. State is memory owned by the component; changing it re-renders. Example: <code>FilterChip</code> receives <code>active</code> and <code>onToggle</code> as props and has no state; the page owns the filter state. That is "props down, events up".</p>` },
+{ c:'React', s:'built', q:'What is derived state? Give an example from your project.',
+  a:`<p>A value you can compute from other state or props should not be stored separately, because two copies can disagree. The search results are computed from the filters, and <code>loading</code> in <code>useAsync</code> is derived by comparing the stored result's inputs with the current inputs. No <code>isLoading</code> flag to forget to reset.</p>` },
+{ c:'React', s:'built', q:'Why did you keep the search filters in the URL instead of React state?',
+  a:`<p>The URL becomes the single source of truth: refresh keeps the filters, the back button undoes them, and a link can be shared. Components read it with <code>useSearchFilters()</code> and change it with <code>useSearchActions()</code>, so there is nothing to sync.</p>
+  <p>Cost: every change is a navigation, and values are strings so they need parsing (<code>?decade=2010</code> becomes a number).</p>` },
+{ c:'React', s:'built', q:'Controlled vs uncontrolled inputs?',
+  a:`<p>Controlled: React state holds the value (<code>value={text}</code> + <code>onChange</code>), so you can validate, debounce or clear it from code. Uncontrolled: the DOM holds it and you read it when needed (a ref or <code>FormData</code>). I use controlled inputs for search and forms because I need live validation and character counters.</p>` },
+{ c:'React', s:'built', q:'What is debouncing, and how did you implement it?',
+  a:`<p>Waiting until the user stops typing before acting, so "nolan" triggers one search instead of five. <code>useDebouncedValue</code> sets a timer in an effect and the effect's cleanup clears the previous timer, so only the last keystroke's timer fires. Later it also saves real API calls.</p>
+<pre>useEffect(() => {
+  const t = setTimeout(() => setDebounced(value), delayMs);
+  return () => clearTimeout(t);   // cancels the old timer
+}, [value, delayMs]);</pre>` },
+{ c:'React', s:'built', q:'Tell me about an <code>useEffect</code> mistake you made.',
+  a:`<p>My <code>useAsync</code> hook called <code>setState</code> directly inside an effect to reset to "loading". That causes an extra render each time inputs change (cascading renders) and can flash stale data. I fixed it by storing the result together with the inputs it belongs to and deriving "loading" during render when they don't match the current inputs.</p>
+  <p>Rule of thumb: effects are for syncing with outside systems (timers, network, URL), not for computing values.</p>` },
+{ c:'React', s:'built', q:'When do you use Context, and what are its downsides?',
+  a:`<p>For state many distant components need: the watchlist (card button, sidebar badge, watchlist page) and the pretend sign-in. It avoids passing props through every level.</p>
+  <p>Downside: every consumer re-renders when the value changes, so I wrap the value in <code>useMemo</code> and keep contexts small and focused. For heavy or frequently changing state you would split contexts or use a store.</p>` },
+{ c:'React', s:'built', q:'Which custom hooks did you write and why?',
+  a:`<ul><li><code>useAsync</code>: loading / success / error as a discriminated union.</li>
+  <li><code>useDebouncedValue</code>, <code>useMediaQuery</code> (via <code>useSyncExternalStore</code>), <code>useDismiss</code> (click-outside + Escape), <code>useDragScroll</code>, <code>useLocalStorage</code>.</li>
+  <li><code>useSearchFilters</code> / <code>useSearchActions</code>: read and change URL state.</li></ul>
+  <p>Each removes duplicated logic and gives a name to a behaviour.</p>` },
+{ c:'React', s:'built', q:'Why do you pass a <code>key</code> to <code>&lt;Reviews key={film.id}&gt;</code>?',
+  a:`<p>Navigating from one film to another keeps the same component in the same place, so React reuses it and keeps its state, including the previous film's typed review. Changing the <code>key</code> tells React "this is a different thing": it unmounts the old one and mounts a fresh form.</p>` },
+{ c:'React', s:'built', q:'Why is the save button outside the card\'s <code>&lt;Link&gt;</code>?',
+  a:`<p>A button inside a link is invalid HTML (interactive inside interactive), is confusing for screen readers, and the click would bubble up and navigate too. Siblings fix all three; CSS positions the button over the poster.</p>` },
+{ c:'React', s:'built', q:'How do you model loading and error states?',
+  a:`<p>A discriminated union: <code>{status:'loading'} | {status:'success', data} | {status:'error', error}</code>. TypeScript only lets you touch <code>data</code> after checking <code>status === 'success'</code>, so you can't forget a state. Pages render a skeleton for loading and a message for error.</p>` },
+{ c:'React', s:'built', q:'What problem does <code>useSyncExternalStore</code> solve?',
+  a:`<p>Reading a value that lives outside React and re-rendering correctly when it changes, without tearing under concurrent rendering. <code>useMediaQuery</code> uses it to read the browser's media query and subscribe to changes.</p>` },
+{ c:'React', s:'built', q:'Why does <code>useSearchActions</code> keep the location in a ref?',
+  a:`<p>The functions it returns need the latest URL but should keep a stable identity so effects that depend on them don't re-run on every navigation. A ref holds the latest location without being a dependency.</p>
+  <p>That also fixed a real bug: an effect depending on the router's <code>navigate</code> re-ran on every page change and bounced the user back to Home. I also guard it with "only send if the text actually changed".</p>` },
+{ c:'React', s:'built', q:'In the header, how does the search box stay in sync with the URL?',
+  a:`<p>The box has its own text state (so typing is instant). When the URL's <code>q</code> changes from outside (Back button, "Clear all"), I update the text during render using React's "adjust state when a prop changes" pattern, but skip it if the change is just my own typing arriving, so it never overwrites keystrokes.</p>` },
+
+/* ---------------- CSS, animation, performance, a11y ---------------- */
+{ c:'CSS & UX', s:'built', q:'How is the 3D card tilt built?',
+  a:`<p>The card has <code>perspective</code>; the frame uses <code>transform-style: preserve-3d</code>. Pointer position becomes two motion values mapped to <code>rotateX/rotateY</code> through springs, so it eases. Layers at different <code>translateZ</code> (rim light, overlay) move slightly differently, which creates depth. It is mouse-only and disabled for reduced-motion users.</p>` },
+{ c:'CSS & UX', s:'built', q:'What is "sticky hover" and how did you fix it?',
+  a:`<p>On touch screens, a tap triggers <code>:hover</code> and it stays until you tap elsewhere, so cards stayed lifted. I moved every hover rule into <code>@media (hover: hover)</code> (via a script so none were missed) and gated the JS lift behind the same query. I then verified with Playwright touch emulation that the frame transform stays <code>none</code> after a tap.</p>` },
+{ c:'CSS & UX', s:'built', q:'Explain the hero overlap bug and the fix.',
+  a:`<p>The text area had a fixed height with 190px of bottom padding, and the thumbnail reel was <code>position:absolute</code> at the bottom. A long title wrapped to more lines, grew into the reserved space and collided with the reel, but only for some slides (content-dependent).</p>
+  <p>Fix: make the hero a flex column with the copy and reel as normal siblings and the hero height a <em>minimum</em>. I proved it by comparing bounding boxes on all five slides at three screen sizes.</p>` },
+{ c:'CSS & UX', s:'built', q:'How did you check animation performance?',
+  a:`<p>I sampled frame times with <code>requestAnimationFrame</code> while sweeping the mouse over cards, then switched effects off one at a time. The film-grain layer (4x the screen size) cost the most; shrinking it cut hover frame time from about 55ms to 35ms. Caveat: the test browser has no GPU, so absolute numbers are pessimistic; the comparison is what matters.</p>
+  <p>General rules I followed: animate <code>transform</code> and <code>opacity</code> (compositor-friendly), avoid animating layout properties, keep blurred layers small.</p>` },
+{ c:'CSS & UX', s:'built', q:'How do you handle users who dislike motion?',
+  a:`<p><code>MotionConfig reducedMotion="user"</code> makes Motion respect the OS setting, a global CSS rule shortens CSS animations, and tilt/parallax code checks <code>useReducedMotion</code>. Motion is decoration, so it must be removable without losing function.</p>` },
+{ c:'CSS & UX', s:'built', q:'What accessibility work did you do?',
+  a:`<ul><li>Keyboard: visible focus rings, a skip link, <code>Escape</code> closes dialogs and restores focus.</li>
+  <li>Semantics: real buttons and links, <code>aria-pressed</code> on toggles, <code>role="dialog"</code>, labelled inputs, <code>role="alert"</code> on errors.</li>
+  <li>Custom controls: the star rating is a <code>radiogroup</code> with arrow keys; charts have a "view as table" mode.</li>
+  <li>Targets: at least 44px on touch devices; contrast checked for text on red.</li></ul>` },
+{ c:'CSS & UX', s:'built', q:'What is your responsive strategy?',
+  a:`<p>Not "shrink the desktop". At 820px the sidebar becomes a bottom tab bar, the header becomes one row (logo, search, filters, profile), popovers become full-width panels, the login dialog becomes a bottom sheet, tables become stacked cards, and heroes drop the poster. Layouts use flex, grid and <code>clamp()</code> typography, and I tested for horizontal overflow at 1440, 768 and 375px.</p>` },
+{ c:'CSS & UX', s:'built', q:'What did the cascade teach you?',
+  a:`<p>Two bugs: (1) after moving hover rules to the end of a file, a hovered "active" chip lost its colour because equal-specificity rules resolve by order, fixed with <code>:not([aria-pressed='true'])</code>; (2) my global 44px touch-target rules lost to component stylesheets that load later, fixed by raising specificity. Order and specificity are part of a stylesheet's logic.</p>` },
+{ c:'CSS & UX', s:'built', q:'Why design tokens (CSS variables)?',
+  a:`<p>One definition for colours, spacing, radii, easings and z-indexes in <code>tokens.css</code>. Changing the red or the spacing scale changes the whole app consistently, and it makes a later redesign (the user plans one in Figma) a token change instead of a hunt through files.</p>` },
+{ c:'CSS & UX', s:'built', q:'Why did you build the charts without a library?',
+  a:`<p>The need was small: two single-series bar charts. HTML/CSS bars keep the bundle small, are easy to make accessible (tooltip on focus, table view), and need no dependency. For many chart types, zoom or streaming data I would adopt a library instead.</p>` },
+
+/* ---------------- Database & backend ---------------- */
+{ c:'Database', s:'built', q:'Explain your schema and the main design decisions.',
+  a:`<p>Eight tables: <code>users</code>, <code>movies</code>, <code>genres</code>, <code>movie_genres</code> (link table, composite primary key), <code>ratings</code>, <code>reviews</code>, <code>watchlist</code>, <code>diary</code>.</p>
+  <ul><li>Ratings and reviews are separate: you can rate without writing.</li>
+  <li><code>UNIQUE (user_id, movie_id)</code> on ratings, reviews and watchlist: one each per user per film.</li>
+  <li>The diary has no unique pair so rewatches are allowed.</li>
+  <li><code>tmdb_id UNIQUE</code> so re-importing can't duplicate films.</li></ul>` },
+{ c:'Database', s:'built', q:'Why a link table for genres?',
+  a:`<p>A film has many genres and a genre has many films (many-to-many). A column holding a list would break normalisation and make "all Sci-Fi films" slow and awkward. <code>movie_genres(movie_id, genre_id)</code> with a composite primary key stores each pairing once and indexes the lookup.</p>` },
+{ c:'Database', s:'built', q:'<code>ON DELETE CASCADE</code> vs <code>RESTRICT</code>: what did you choose and why?',
+  a:`<p>Delete a user, delete their ratings, reviews, watchlist and diary: <code>CASCADE</code>, because those rows have no meaning without the user. Same for deleting a movie. <code>RESTRICT</code> would protect rows that must not disappear silently. The choice follows "does the child mean anything without the parent?".</p>` },
+{ c:'Database', s:'built', q:'How do you let a user change their rating if the pair is UNIQUE?',
+  a:`<p>An upsert: <code>INSERT ... ON CONFLICT (user_id, movie_id) DO UPDATE SET rating = EXCLUDED.rating</code>. The UNIQUE constraint is what makes the conflict detectable and the operation atomic, with no race between "check" and "insert". The duplicate-key error I hit while learning was exactly this rule working.</p>` },
+{ c:'Database', s:'built', q:'Why that index on the diary?',
+  a:`<p>The common query is "this user's diary, newest first": <code>WHERE user_id = ? ORDER BY watched_on DESC</code>. A composite index <code>(user_id, watched_on)</code> serves both the filter and the sort without scanning. Indexes speed reads but cost write time and space, so only add them for real queries.</p>` },
+{ c:'Database', s:'built', q:'<code>COUNT(*)</code> vs <code>COUNT(column)</code>, and what is NULL?',
+  a:`<p>NULL means unknown, not zero or empty. <code>COUNT(*)</code> counts rows; <code>COUNT(col)</code> skips NULLs. Compare with <code>IS NULL</code>, since <code>= NULL</code> is never true. Also NULLs sort first under <code>DESC</code> unless you write <code>NULLS LAST</code>.</p>` },
+{ c:'Database', s:'built', q:'Why are my ids 1, 2, 4 after deleting a row? Is that a bug?',
+  a:`<p>No. <code>SERIAL</code> takes values from a sequence that never goes backwards; a deleted or rolled-back insert leaves a gap. Ids are identities, not counters, so never rely on them being contiguous.</p>` },
+{ c:'Database', s:'plan', q:'How would you compute the analytics page in SQL?',
+  a:`<pre>SELECT COUNT(DISTINCT movie_id)        AS films_watched,
+       COUNT(*)                        AS total_watches,
+       SUM(m.runtime_minutes) / 60.0   AS hours
+FROM diary d JOIN movies m ON m.id = d.movie_id
+WHERE d.user_id = $1;
+
+-- per month
+SELECT date_trunc('month', watched_on) AS month, COUNT(*)
+FROM diary WHERE user_id = $1 GROUP BY 1 ORDER BY 1;</pre>
+  <p>The frontend's <code>getAnalytics()</code> already returns this exact shape from mock data.</p>` },
+{ c:'Backend', s:'plan', q:'How will you store passwords?',
+  a:`<p>Never in plain text. Hash with a slow, salted, memory-hard algorithm: <strong>Argon2id</strong> (bcrypt is the fallback). Slowness makes brute force expensive; a per-password salt defeats rainbow tables. Plain SHA-256 is wrong because it is fast. Verify with the library's constant-time check. The login screen already exists and the pretend <code>api/auth.ts</code> is where the real call goes.</p>` },
+{ c:'Backend', s:'plan', q:'JWT vs server sessions? What is a refresh token for?',
+  a:`<p>Sessions: server stores state, easy to revoke, needs shared storage when scaled. JWT: stateless signed token, no lookup, but hard to revoke before expiry. My plan: a short-lived access token (about 15 minutes) plus a longer refresh token that can be revoked and rotated, so a stolen access token is useful briefly.</p>` },
+{ c:'Backend', s:'plan', q:'How do you prevent SQL injection?',
+  a:`<p>Never build SQL by joining strings with user input. Use parameterised queries (<code>WHERE id = $1</code>) or an ORM like SQLAlchemy, so input is data and never code. Add validation (Pydantic) at the edge and least-privilege database users.</p>` },
+{ c:'Backend', s:'plan', q:'Why validate on the server if the form already validates?',
+  a:`<p>The browser is untrusted: anyone can send requests without your UI. Client checks are for user experience; server checks are for correctness and security. That's why the review rules (rating 1 to 10, 20 to 1000 characters) live in <code>api/reviews.ts</code>, shaped like the server's checks, and the database also has <code>CHECK</code> constraints.</p>` },
+{ c:'Backend', s:'plan', q:'What is CORS and why will you need it?',
+  a:`<p>Browsers block a page on one origin from reading responses from another unless the server allows it. The React dev server (port 5173) and FastAPI (another port) are different origins, so the API must send CORS headers allowing that origin. It's a browser protection, not server security, so authentication is still required.</p>` },
+{ c:'Backend', s:'plan', q:'Why FastAPI and Pydantic?',
+  a:`<p>FastAPI gives async support, automatic OpenAPI docs and dependency injection. Pydantic models validate and serialise request and response data from type hints, so invalid input is rejected with a clear 422 before it reaches business logic. The TypeScript <code>Movie</code> type on the frontend and the Pydantic model on the backend describe the same contract.</p>` },
+
+/* ---------------- DevOps & system design ---------------- */
+{ c:'DevOps', s:'plan', q:'Why Docker, and what would your compose file contain?',
+  a:`<p>"Works on my machine" disappears when everyone runs the same images. Compose would define the API, Postgres and Redis, with environment variables from <code>.env</code>. A new developer runs <code>git clone</code> then <code>docker compose up</code>.</p>` },
+{ c:'DevOps', s:'plan', q:'Describe the CI/CD pipeline you would build.',
+  a:`<pre>git push → GitHub Actions
+  1. install deps (cached)
+  2. lint (ruff, oxlint) + type-check (tsc)
+  3. tests (pytest with a Postgres service, frontend build)
+  4. build Docker image
+  5. deploy to staging → smoke test → production</pre>
+  <p>CI stops bad code; CD makes deploying boring and repeatable. Migrations run as a deploy step.</p>` },
+{ c:'DevOps', s:'plan', q:'What would you cache with Redis, and how do you invalidate it?',
+  a:`<p>Cache expensive, frequently read, rarely changing data: TMDB responses, trending and top-rated lists, a film's details. Use a TTL (time to live) as the safety net, and delete the key when the source changes (for example after a review is added, drop that film's review summary). Don't cache before measuring: first find the slow endpoint, then fix it.</p>` },
+{ c:'DevOps', s:'plan', q:'Why Alembic migrations instead of the <code>schema.sql</code> file?',
+  a:`<p><code>schema.sql</code> drops and recreates, which destroys data. Migrations are ordered, versioned changes ("add column X") committed to git; every environment runs <code>alembic upgrade head</code> and ends up identical, and you can roll back. It's how a schema changes safely once real data exists.</p>` },
+{ c:'DevOps', s:'plan', q:'How would the app scale if traffic grew 100x?',
+  a:`<ol><li>Measure first; find the bottleneck.</li><li>Add indexes and fix slow queries.</li><li>Cache hot reads in Redis, serve static assets from a CDN.</li><li>Run several stateless API containers behind a load balancer (stateless is why JWT or shared sessions matter).</li><li>Add Postgres read replicas; move slow work (TMDB sync, email) to background jobs.</li></ol>` },
+{ c:'Testing', s:'built', q:'How do you test the frontend?',
+  a:`<p>Today: TypeScript strict mode, oxlint, and browser tests with Playwright driving real Edge: flows (search, filters, review submit, login), regression at 1440/768/375px, horizontal-overflow checks, touch emulation, and frame-time sampling. Gap, honestly: no committed unit or component tests yet. Next I'd add Vitest and React Testing Library for hooks (<code>useAsync</code>, <code>useDebouncedValue</code>) and the forms, and keep a few Playwright flows in CI.</p>` },
+{ c:'Testing', s:'plan', q:'How will you test the backend?',
+  a:`<p>pytest with FastAPI's <code>TestClient</code>, a separate test database that is created and rolled back per test, and factory functions for data. Unit tests for pure logic (hashing, validation), integration tests for endpoints including auth failures and constraint violations, run in CI against a real Postgres service container.</p>` },
+{ c:'Reflection', s:'built', q:'What would you do differently?',
+  a:`<ul><li>Write unit tests alongside the hooks instead of relying on browser scripts.</li>
+  <li>Measure performance earlier: the grain layer was costly from day one.</li>
+  <li>Scope hover styles from the start rather than retrofitting them.</li>
+  <li>Define the API contract (OpenAPI) before building mock functions, so the mock and the real thing can't drift.</li></ul>` },
+{ c:'Reflection', s:'built', q:'How did you use AI tools while building this, and how do you make sure you understand the code?',
+  a:`<p>Answer plainly and accurately. The truthful version: the frontend was built together with an AI assistant that wrote most of the code and explained every file; the SQL practice and the schema decisions were worked out by you, and the backend is yours to write with the assistant acting as a reviewer. Don't claim more than that.</p>
+  <p>What makes "I understand it" true is being able to explain any file: the study notes list each bug with its cause, effect and fix, and the concepts table ties each React idea to a file. Practise by opening a random file and explaining it out loud. Interviewers care less about whether you used a tool than whether you can reason about the result.</p>` },
+];
+
+const $ = (q) => document.querySelector(q);
+const known = JSON.parse(localStorage.getItem('rm.interview') || '{}');
+const root = document.documentElement;
+root.dataset.theme = localStorage.getItem('rm.theme') || 'dark';
+const themeBtn = $('#theme'); const syncTheme = () => themeBtn.textContent = root.dataset.theme === 'dark' ? 'Light' : 'Dark'; syncTheme();
+themeBtn.onclick = () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('rm.theme', root.dataset.theme); syncTheme(); };
+
+const cats = ['All', ...new Set(QA.map(x => x.c))];
+let cat = 'All', order = QA.map((_, i) => i), hideKnown = false;
+const chips = $('#chips');
+cats.forEach(c => { const b = document.createElement('button'); b.className = 'chip' + (c === 'All' ? ' on' : ''); b.textContent = c; b.onclick = () => { cat = c; [...chips.children].forEach(x => x.classList.toggle('on', x === b)); render(); }; chips.appendChild(b); });
+
+function render() {
+  const term = $('#q').value.toLowerCase();
+  const list = $('#list'); list.innerHTML = '';
+  let shown = 0;
+  order.forEach((i, n) => {
+    const x = QA[i];
+    if (cat !== 'All' && x.c !== cat) return;
+    if (hideKnown && known[i]) return;
+    if (term && !(x.q + ' ' + x.a).toLowerCase().includes(term)) return;
+    shown++;
+    const d = document.createElement('details'); d.className = 'qa' + (known[i] ? ' done' : '');
+    d.innerHTML = `<summary><span class="num">${i + 1}.</span><span>${x.q}</span></summary><div class="ans">${x.a}<div class="tags"><span class="tag ${x.s === 'built' ? '' : 'plan'}">${x.s === 'built' ? 'built' : 'planned'}</span><span class="tag cat">${x.c}</span><label class="know"><input type="checkbox" ${known[i] ? 'checked' : ''} /> I can answer this</label></div></div>`;
+    d.querySelector('input').onchange = (e) => { known[i] = e.target.checked; localStorage.setItem('rm.interview', JSON.stringify(known)); d.classList.toggle('done', e.target.checked); stats(); };
+    list.appendChild(d);
+  });
+  $('#empty').classList.toggle('hide', shown > 0);
+  $('#count').textContent = shown + ' of ' + QA.length + ' questions';
+  stats();
+}
+function stats() { const n = Object.values(known).filter(Boolean).length; $('#known').textContent = n + ' ready'; $('#barfill').style.width = (100 * n / QA.length) + '%'; }
+$('#q').oninput = render;
+$('#shuffle').onclick = () => { order = [...order].sort(() => Math.random() - .5); render(); };
+$('#hideAns').onclick = e => { hideKnown = !hideKnown; e.target.textContent = 'Hide ready: ' + (hideKnown ? 'on' : 'off'); e.target.classList.toggle('on', hideKnown); render(); };
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,240 @@
+.profile__form {
+  display: grid;
+  gap: 18px;
+  max-width: 760px;
+}
+
+.card-panel {
+  min-width: 0;
+  margin: 0;
+  padding: 26px;
+  border: 1px solid var(--c-line);
+  border-radius: 16px;
+  background: var(--c-surface-1);
+}
+
+.card-panel legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--space-5);
+  padding: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--c-text-faint);
+}
+
+.card-panel legend + * {
+  clear: both;
+}
+
+.profile__identity {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background:
+    radial-gradient(100% 140% at 0% 0%, rgba(255, 49, 85, 0.12), transparent 60%),
+    var(--c-surface-1);
+}
+
+.profile__avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: var(--c-red);
+  color: #050505;
+  font-family: var(--font-display);
+  font-size: 1.9rem;
+  box-shadow: 0 14px 30px -10px var(--c-red-glow);
+}
+
+.profile__name {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.profile__handle {
+  color: var(--c-text-muted);
+}
+
+/* ---- form fields ---- */
+.field {
+  display: grid;
+  gap: 8px;
+  margin-bottom: var(--space-5);
+}
+
+.field:last-child {
+  margin-bottom: 0;
+}
+
+.field > span {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--c-text-muted);
+}
+
+.field input,
+.field textarea {
+  width: 100%;
+  padding: 13px 14px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-m);
+  background: var(--c-black);
+  color: var(--c-text);
+  font: inherit;
+  resize: vertical;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.3s;
+}
+
+.field input:focus,
+.field textarea:focus {
+  outline: none;
+  border-color: var(--c-red);
+  box-shadow: 0 0 0 4px var(--c-red-soft);
+}
+
+.field input[readonly] {
+  color: var(--c-text-muted);
+  cursor: not-allowed;
+}
+
+.field input[aria-invalid='true'] {
+  border-color: var(--c-red);
+}
+
+.field em {
+  color: var(--c-red);
+  font-size: 0.85rem;
+  font-style: normal;
+}
+
+.field small {
+  color: var(--c-text-faint);
+  font-size: 0.8rem;
+}
+
+.profile__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---- toggle switches ---- */
+.switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--c-line);
+  cursor: pointer;
+}
+
+.switch:first-of-type {
+  margin-top: var(--space-4);
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+}
+
+.switch__track {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  margin-top: 2px;
+  border-radius: 13px;
+  background: var(--c-surface-3);
+  transition: background-color 0.25s;
+}
+
+.switch__track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--c-text);
+  transition: transform 0.3s var(--ease-out);
+}
+
+.switch input:checked + .switch__track {
+  background: var(--c-red);
+}
+
+.switch input:checked + .switch__track::after {
+  transform: translateX(18px);
+}
+
+.switch input:focus-visible + .switch__track {
+  outline: 2px solid var(--c-red);
+  outline-offset: 3px;
+}
+
+.switch small {
+  display: block;
+  color: var(--c-text-muted);
+  font-size: 0.85rem;
+}
+
+/* ---- actions ---- */
+.profile__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.profile__actions .btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.profile__saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--c-gold);
+  font-weight: 600;
+}
+
+.profile__saved svg {
+  width: 18px;
+  height: 18px;
+}
+
+@media (max-width: 820px) {
+
+  .card-panel {
+    padding: 20px 16px;
+  }
+}
+
+.profile__guest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 760px;
+  margin-bottom: 18px;
+  padding: 18px 22px;
+  border: 1px solid rgba(255, 49, 85, 0.4);
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--c-red-soft), transparent 70%), var(--c-surface-1);
+}
+
+.profile__guest div {
+  display: flex;
+  gap: 10px;
+}

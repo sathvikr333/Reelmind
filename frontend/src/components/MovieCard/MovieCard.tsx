@@ -5,6 +5,7 @@ import type { Movie } from '../../types/movie';
 import { backdropUrl, posterUrl } from '../../api/images';
 import { formatRuntime, releaseYear } from '../../utils/format';
 import { useWatchlist } from '../../context/watchlistContext';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { Icon } from '../Icon';
 import './MovieCard.css';
 
@@ -22,6 +23,9 @@ interface MovieCardProps {
 */
 export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
   const reduceMotion = useReducedMotion();
+  // Fingers don't hover: a tap would leave the card stuck lifted, so the
+  // lift/tilt only runs for a mouse.
+  const canHover = useMediaQuery('(hover: hover) and (pointer: fine)');
   const { has, toggle } = useWatchlist();
   const [loaded, setLoaded] = useState(false);
   const inWatchlist = has(movie.id);
@@ -54,12 +58,17 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
   return (
     <article className={`card card--${variant}`}>
       <Link to={`/movie/${movie.id}`} className="card__link">
+        {/* Two layers behind the frame give the card depth: a blurred copy of
+            the artwork that "casts its colours" on the page, and a soft
+            contact shadow on the floor under it. Both react to hover. */}
+        <span className="card__aura" style={{ backgroundImage: `url(${image})` }} aria-hidden="true" />
+        <span className="card__floor" aria-hidden="true" />
         <motion.div
           className="card__frame"
           style={{ rotateX, rotateY }}
           onPointerMove={handlePointerMove}
           onPointerLeave={handlePointerLeave}
-          whileHover={reduceMotion ? undefined : { z: 36, scale: 1.02 }}
+          whileHover={reduceMotion || !canHover ? undefined : { z: 36, scale: 1.02 }}
           transition={{ type: 'spring', stiffness: 260, damping: 22 }}
         >
           <div className={`card__media${loaded ? ' is-loaded' : ''}`}>

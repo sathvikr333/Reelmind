@@ -1,0 +1,229 @@
+.chart {
+  position: relative;
+  margin: 0;
+}
+
+.chart__summary {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.chart__toggle {
+  display: block;
+  margin: 0 0 var(--space-4) auto;
+  padding: 6px 12px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--c-text-muted);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition:
+    color 0.2s,
+    border-color 0.2s;
+}
+
+.chart__plot {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---- vertical: columns over time ---- */
+.chart--vertical .chart__plot {
+  align-items: stretch;
+  gap: clamp(4px, 1.2vw, 14px);
+  height: 220px;
+  /* the baseline */
+  border-bottom: 1px solid var(--c-line-strong);
+  background: repeating-linear-gradient(0deg, transparent 0 54px, var(--c-line) 54px 55px);
+}
+
+.chart--vertical .chart__item {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  outline: none;
+}
+
+.chart--vertical .chart__track {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.chart--vertical .chart__bar {
+  display: block;
+  width: min(100%, 26px);
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  transform-origin: bottom;
+  animation: bar-grow-y 0.9s var(--ease-out) both;
+}
+
+.chart--vertical .chart__label {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  right: 0;
+  text-align: center;
+}
+
+.chart--vertical {
+  padding-bottom: 30px;
+}
+
+/* ---- horizontal: ranked categories ---- */
+.chart--horizontal .chart__plot {
+  flex-direction: column;
+  padding-top: 26px; /* room for the first bar's tooltip */
+  gap: 24px;
+}
+
+.chart--horizontal .chart__item {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  outline: none;
+}
+
+.chart--horizontal .chart__label {
+  order: -1;
+  text-align: right;
+}
+
+.chart--horizontal .chart__track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 18px;
+}
+
+.chart--horizontal .chart__bar {
+  display: block;
+  height: 10px;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+  transform-origin: left;
+  animation: bar-grow-x 0.9s var(--ease-out) both;
+}
+
+.chart__bar {
+  background: linear-gradient(var(--c-red), #c71f40);
+  transition:
+    filter 0.2s,
+    box-shadow 0.3s;
+}
+
+.chart__item:focus-visible .chart__bar,
+.chart__item.is-active .chart__bar {
+  filter: brightness(1.2);
+  box-shadow: 0 0 18px var(--c-red-glow);
+}
+
+.chart__item:focus-visible {
+  outline: 1px dashed var(--c-text-muted);
+  outline-offset: 4px;
+}
+
+.chart__label {
+  font-size: 0.78rem;
+  color: var(--c-text-muted);
+}
+
+.chart__tip {
+  position: absolute;
+  z-index: 3;
+  padding: 4px 9px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 6px;
+  background: var(--c-surface-3);
+  color: var(--c-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.chart--vertical .chart__tip {
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.chart--horizontal .chart__tip {
+  /* above the end of its own bar, never past the container's right edge */
+  bottom: calc(100% - 4px);
+  left: max(var(--w), 64px);
+  transform: translateX(-100%);
+}
+
+/* bars grow from their baseline when the chart appears */
+@keyframes bar-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes bar-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.chart__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.chart__table th,
+.chart__table td {
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--c-line);
+  text-align: left;
+}
+
+.chart__table th {
+  color: var(--c-text-muted);
+  font-weight: 500;
+}
+
+@media (max-width: 820px) {
+  .chart--vertical .chart__plot {
+    height: 180px;
+  }
+
+  .chart--vertical .chart__label {
+    font-size: 0.64rem;
+  }
+
+  .chart--horizontal .chart__item {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+}
+
+/* Hover effects only on devices that can hover. On touch screens a tap
+   would otherwise leave the element stuck in its hover state. */
+@media (hover: hover) {
+  .chart__toggle:hover {
+    color: var(--c-text);
+    border-color: var(--c-text-muted);
+  }
+
+  .chart__item:hover .chart__bar {
+    filter: brightness(1.2);
+    box-shadow: 0 0 18px var(--c-red-glow);
+  }
+}
