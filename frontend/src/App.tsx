@@ -1,10 +1,14 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { Navigate, BrowserRouter, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
+import { AuthProvider } from './context/AuthProvider';
 import { WatchlistProvider } from './context/WatchlistProvider';
 import { AppShell } from './components/AppShell/AppShell';
 import { HomePage } from './pages/HomePage';
 import { WatchlistPage } from './pages/WatchlistPage';
-import { DiscoverPage, MovieDetailsPage, NotFoundPage, ProfilePage } from './pages/placeholders';
+import { AnalyticsPage } from './pages/AnalyticsPage';
+import { ProfilePage } from './pages/ProfilePage';
+import { MovieDetailsPage } from './pages/MovieDetailsPage';
+import { NotFoundPage } from './pages/placeholders';
 
 /*
   Routing: each URL maps to a page component. AppShell is a "layout route":
@@ -15,20 +19,24 @@ import { DiscoverPage, MovieDetailsPage, NotFoundPage, ProfilePage } from './pag
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
+      <AuthProvider>
       <WatchlistProvider>
         <BrowserRouter>
           <Routes>
             <Route element={<AppShell />}>
               <Route index element={<HomePage />} />
-              <Route path="discover" element={<DiscoverPage />} />
+              {/* Discover was merged into the home page search; keep old links working. */}
+              <Route path="discover" element={<Navigate to="/" replace />} />
               <Route path="movie/:id" element={<MovieDetailsPage />} />
               <Route path="watchlist" element={<WatchlistPage />} />
+              <Route path="analytics" element={<AnalyticsPage />} />
               <Route path="profile" element={<ProfilePage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>
         </BrowserRouter>
       </WatchlistProvider>
+      </AuthProvider>
     </MotionConfig>
   );
 }

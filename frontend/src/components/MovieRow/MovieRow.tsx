@@ -1,3 +1,4 @@
+import { useDragScroll } from '../../hooks/useDragScroll';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
@@ -27,6 +28,7 @@ const SKELETON_COUNT = 7;
 */
 export function MovieRow({ number, title, movies, loading = false, error, variant = 'poster', seeAllTo }: MovieRowProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
+  useDragScroll(scrollerRef);
   const reduceMotion = useReducedMotion();
   const [atStart, setAtStart] = useState(true);
   const [atEnd, setAtEnd] = useState(false);

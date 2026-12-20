@@ -1,8 +1,12 @@
 .hero {
   position: relative;
   isolation: isolate;
-  height: min(90vh, 900px);
-  min-height: 620px;
+  /* A column: the copy takes whatever room it needs, the reel sits below it.
+     The hero is a MINIMUM height and grows with its content, so long titles
+     can never run into the reel (they used to, when both were pinned). */
+  display: flex;
+  flex-direction: column;
+  min-height: clamp(620px, 90vh, 900px);
   overflow: hidden;
 }
 
@@ -36,13 +40,30 @@
     radial-gradient(120% 90% at 65% 40%, transparent 40%, rgba(5, 5, 5, 0.55) 100%);
 }
 
+.hero__light {
+  position: absolute;
+  inset: -10%;
+  z-index: -1;
+  background:
+    radial-gradient(38% 48% at 74% 40%, rgba(255, 49, 85, 0.24), transparent 70%),
+    radial-gradient(30% 40% at 10% 92%, rgba(255, 49, 85, 0.12), transparent 70%);
+  mix-blend-mode: screen;
+  animation: light-breathe 9s var(--ease-in-out) infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes light-breathe {
+  from { opacity: 0.6; }
+  to { opacity: 1; }
+}
+
 .hero__inner {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
   align-items: center;
+  flex: 1;
   gap: var(--space-7);
-  height: 100%;
-  padding: var(--space-8) var(--gutter) 190px;
+  padding: 120px var(--gutter) var(--space-6);
 }
 
 /* Layer 3: the copy */
@@ -223,13 +244,11 @@
 
 /* Layer 5: the reel */
 .hero__reel {
-  position: absolute;
-  left: var(--gutter);
-  right: var(--gutter);
-  bottom: 40px;
   display: flex;
+  flex: none;
   align-items: flex-end;
   gap: 10px;
+  padding: 0 var(--gutter) 40px;
 }
 
 .hero__frame {
@@ -247,11 +266,6 @@
     width 0.6s var(--ease-out),
     opacity 0.35s,
     filter 0.35s;
-}
-
-.hero__frame:hover {
-  opacity: 0.85;
-  filter: none;
 }
 
 .hero__frame.is-active {
@@ -321,14 +335,12 @@
 
 @media (max-width: 820px) {
   .hero {
-    height: auto;
-    min-height: 0;
+    min-height: 82vh;
   }
 
   .hero__inner {
     grid-template-columns: 1fr;
-    padding: 120px var(--gutter) 150px;
-    min-height: 82vh;
+    padding: 110px var(--gutter) var(--space-5);
     align-content: end;
   }
 
@@ -342,7 +354,7 @@
   }
 
   .hero__reel {
-    bottom: 24px;
+    padding-bottom: 24px;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -362,7 +374,17 @@
 
 @media (prefers-reduced-motion: reduce) {
   .hero__poster-sheen,
+  .hero__light,
   .hero__live {
     animation: none;
+  }
+}
+
+/* Hover effects only on devices that can hover. On touch screens a tap
+   would otherwise leave the element stuck in its hover state. */
+@media (hover: hover) {
+  .hero__frame:hover {
+    opacity: 0.85;
+    filter: none;
   }
 }

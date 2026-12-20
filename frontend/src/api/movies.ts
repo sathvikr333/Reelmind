@@ -50,3 +50,58 @@ export function getMoviesByIds(ids: number[]): Promise<Movie[]> {
   const byId = new Map(MOCK_MOVIES.map((movie) => [movie.id, movie]));
   return respond(ids.map((id) => byId.get(id)).filter((m): m is Movie => m !== undefined));
 }
+
+/*
+  Search + filters (used by the home page search panel).
+
+  The filtering happens HERE, not in the page, on purpose. Later the backend
+  will do it in SQL (`WHERE title ILIKE ... AND vote_average >= ...`) and this
+  function becomes one fetch() with the filters as query parameters. The page
+  only ever says "here are my filters, give me the films".
+*/
+export interface MovieFilters {
+  query: string; // matched against title, director and cast
+  genre: string; // '' = any
+  decade: number | null; // 1990 = films from 1990 to 1999
+  minRating: number | null; // 8 = TMDB score of 8.0 or higher
+}
+
+export function searchMovies(filters: MovieFilters): Promise<Movie[]> {
+  const needle = filters.query.trim().toLowerCase();
+
+  const matches = MOCK_MOVIES.filter((movie) => {
+    const year = Number(movie.releaseDate.slice(0, 4));
+    const haystack = [movie.title, movie.director, ...movie.cast].join(' ').toLowerCase();
+
+    return (
+      (needle === '' || haystack.includes(needle)) &&
+      (filters.genre === '' || movie.genres.includes(filters.genre)) &&
+      (filters.decade === null || (year >= filters.decade && year < filters.decade + 10)) &&
+      (filters.minRating === null || movie.tmdbRating >= filters.minRating)
+    );
+  });
+
+  return respond(matches.sort((a, b) => b.popularity - a.popularity));
+}
+
+export function getGenres(): Promise<string[]> {
+  const names = new Set(MOCK_MOVIES.flatMap((movie) => movie.genres));
+  return respond([...names].sort());
+}
+
+/*
+  "More like this": films that share genres with `movieId`, most overlap first,
+  then most popular. The backend version is a SQL query over movie_genres:
+  GROUP BY movie_id ORDER BY COUNT(*) DESC.
+*/
+export function getSimilarMovies(movieId: number): Promise<Movie[]> {
+  const source = MOCK_MOVIES.find((movie) => movie.id === movieId);
+  if (!source) return respond([]);
+
+  const scored = MOCK_MOVIES.filter((movie) => movie.id !== movieId)
+    .map((movie) => ({ movie, overlap: movie.genres.filter((g) => source.genres.includes(g)).length }))
+    .filter((entry) => entry.overlap > 0)
+    .sort((a, b) => b.overlap - a.overlap || b.movie.popularity - a.movie.popularity);
+
+  return respond(scored.slice(0, 8).map((entry) => entry.movie));
+}

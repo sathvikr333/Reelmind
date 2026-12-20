@@ -124,21 +124,37 @@ button {
   color: var(--c-black);
 }
 
-.btn--primary:hover {
-  transform: translateY(-2px);
-  box-shadow:
-    0 12px 30px -8px var(--c-red-glow),
-    0 0 0 1px var(--c-red);
+.btn {
+  position: relative;
+  overflow: hidden;
+}
+
+/* A band of light sweeps across a primary button on hover. */
+.btn--primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.45) 50%, transparent 70%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+
+.btn:active {
+  transform: translateY(0) scale(0.97);
+  transition-duration: 0.1s;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .btn--ghost {
   border: 1px solid var(--c-line-strong);
-  background: rgba(242, 238, 232, 0.04);
-}
-
-.btn--ghost:hover {
-  border-color: var(--c-text);
-  transform: translateY(-2px);
+  background: rgba(242, 238, 232, 0.05);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .btn--ghost[aria-pressed='true'] {
@@ -151,14 +167,6 @@ button {
   color: var(--c-text-muted);
 }
 
-.btn--link:hover {
-  color: var(--c-text);
-}
-
-.btn--link:hover svg {
-  transform: translateX(4px);
-}
-
 .btn--link svg {
   transition: transform 0.3s var(--ease-out);
 }
@@ -168,7 +176,9 @@ button {
    so the image feels projected rather than flat. */
 .grain {
   position: fixed;
-  inset: -50%;
+  /* Only 40px bigger than the screen: the jitter below never moves more
+     than that. (It used to be 4x the screen, which is expensive to paint.) */
+  inset: -40px;
   z-index: var(--z-grain);
   pointer-events: none;
   opacity: 0.075;
@@ -178,10 +188,10 @@ button {
 
 @keyframes grain {
   0% { transform: translate(0, 0); }
-  20% { transform: translate(-4%, 3%); }
-  40% { transform: translate(3%, -5%); }
-  60% { transform: translate(-6%, -2%); }
-  80% { transform: translate(5%, 4%); }
+  20% { transform: translate(-24px, 18px); }
+  40% { transform: translate(18px, -30px); }
+  60% { transform: translate(-12px, 24px); }
+  80% { transform: translate(30px, 12px); }
   100% { transform: translate(0, 0); }
 }
 
@@ -196,5 +206,111 @@ button {
   *::after {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Hover effects only on devices that can hover. On touch screens a tap
+   would otherwise leave the element stuck in its hover state. */
+@media (hover: hover) {
+  .btn--primary:hover::after {
+    transform: translateX(120%);
+    transition: transform 0.7s var(--ease-out);
+  }
+
+  .btn--primary:hover {
+    transform: translateY(-2px);
+    box-shadow:
+      0 12px 30px -8px var(--c-red-glow),
+      0 0 0 1px var(--c-red);
+  }
+
+  .btn--ghost:not([aria-pressed='true']):hover {
+    border-color: var(--c-text);
+    transform: translateY(-2px);
+  }
+
+  .btn--link:hover {
+    color: var(--c-text);
+  }
+
+  .btn--link:hover svg {
+    transform: translateX(4px);
+  }
+}
+
+/* ---------- Touch devices ----------
+   No 300ms tap delay, no grey tap flash, and tap targets of at least 44px
+   (the size Apple and Google recommend for a finger). */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+a,
+button,
+input,
+textarea,
+label {
+  touch-action: manipulation;
+}
+
+/* Doubled class names (".card .card__save") make these win over the component
+   stylesheets, which load after this file. */
+@media (pointer: coarse) {
+  .card .card__save {
+    width: 44px;
+    height: 44px;
+  }
+
+  .chip {
+    min-height: 44px;
+    padding: 10px 18px;
+  }
+
+  .topbar .topbar__icon-btn,
+  .topbar .topbar__avatar {
+    width: 44px;
+    height: 44px;
+  }
+
+  .topbar .topbar__brand {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .search .search__clear {
+    width: 44px;
+    height: 44px;
+  }
+
+  .chart .chart__toggle {
+    min-height: 44px;
+  }
+
+  .menu-link {
+    min-height: 48px;
+  }
+
+  .reviews .reviews__film {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* Loading spinner used inside buttons. */
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(5, 5, 5, 0.3);
+  border-top-color: var(--c-black);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
   }
 }

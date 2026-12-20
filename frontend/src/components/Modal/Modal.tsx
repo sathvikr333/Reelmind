@@ -9,6 +9,8 @@ interface ModalProps {
   onClose: () => void;
   /** Read out by screen readers when the dialog opens. */
   label: string;
+  /** "narrow" is for forms; the default suits video. */
+  size?: 'wide' | 'narrow';
   children: ReactNode;
 }
 
@@ -17,7 +19,7 @@ interface ModalProps {
   the page layout, so no parent's overflow or transform can clip it.
   Closes on Escape, on the X button, or by clicking the dark backdrop.
 */
-export function Modal({ open, onClose, label, children }: ModalProps) {
+export function Modal({ open, onClose, label, size = 'wide', children }: ModalProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   // Keep the latest onClose without re-running the effect on every render.
   const onCloseRef = useRef(onClose);
@@ -59,7 +61,7 @@ export function Modal({ open, onClose, label, children }: ModalProps) {
           transition={{ duration: 0.3 }}
         >
           <motion.div
-            className="modal__panel"
+            className={`modal__panel modal__panel--${size}`}
             onClick={(event) => event.stopPropagation()}
             initial={{ opacity: 0, y: 60, rotateX: 14, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, rotateX: 0, scale: 1 }}

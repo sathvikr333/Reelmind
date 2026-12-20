@@ -43,12 +43,6 @@
   transition: color 0.25s, background-color 0.25s;
 }
 
-.sidebar__link:hover,
-.sidebar__toggle:hover {
-  color: var(--c-text);
-  background: rgba(242, 238, 232, 0.035);
-}
-
 .sidebar__link.is-active {
   color: var(--c-text);
 }
@@ -209,5 +203,45 @@
     height: 16px;
     margin: 0;
     font-size: 0.62rem;
+  }
+}
+
+/* Hover and active polish (desktop sidebar only). */
+.sidebar__link svg {
+  transition:
+    transform 0.4s var(--ease-out),
+    color 0.25s,
+    filter 0.3s;
+}
+
+.sidebar__link.is-active svg {
+  color: var(--c-red);
+  filter: drop-shadow(0 0 8px var(--c-red-glow));
+}
+
+@media (min-width: 821px) and (hover: hover) {
+  .sidebar__link {
+    transition:
+      color 0.25s,
+      background-color 0.25s,
+      transform 0.4s var(--ease-out);
+  }
+
+  .sidebar__link:hover {
+    transform: translateX(4px);
+  }
+
+  .sidebar__link:hover svg {
+    transform: scale(1.18) rotate(-6deg);
+  }
+}
+
+/* Hover effects only on devices that can hover. On touch screens a tap
+   would otherwise leave the element stuck in its hover state. */
+@media (hover: hover) {
+  .sidebar__link:hover,
+  .sidebar__toggle:hover {
+    color: var(--c-text);
+    background: rgba(242, 238, 232, 0.035);
   }
 }

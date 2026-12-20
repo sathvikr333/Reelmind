@@ -30,12 +30,38 @@
   transition: border-color 0.25s, transform 0.35s var(--ease-out);
 }
 
-.modal__close:hover {
-  border-color: var(--c-red);
-  transform: rotate(90deg);
-}
-
 .modal__close svg {
   width: 20px;
   height: 20px;
+}
+
+/* Hover effects only on devices that can hover. On touch screens a tap
+   would otherwise leave the element stuck in its hover state. */
+@media (hover: hover) {
+  .modal__close:hover {
+    border-color: var(--c-red);
+    transform: rotate(90deg);
+  }
+}
+
+/* Narrow variant for forms: the close button sits inside the card. */
+.modal__panel--narrow {
+  width: min(440px, 100%);
+}
+
+.modal__panel--narrow .modal__close {
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+}
+
+@media (max-width: 520px) {
+  .modal {
+    align-items: end;
+    padding: 0;
+  }
+
+  .modal__panel--narrow {
+    width: 100%;
+  }
 }

@@ -71,6 +71,8 @@ export function Hero({ movies }: HeroProps) {
   const posterRotateY = useTransform(smoothX, (v) => v * 26);
   const posterRotateX = useTransform(smoothY, (v) => v * -18);
   const posterX = useTransform(smoothX, (v) => v * 30);
+  const lightX = useTransform(smoothX, (v) => v * 140);
+  const lightY = useTransform(smoothY, (v) => v * 90);
   const contentY = useTransform(scrollY, [0, 700], [0, -140]);
   const contentOpacity = useTransform(scrollY, [0, 520], [1, 0]);
 
@@ -117,6 +119,8 @@ export function Hero({ movies }: HeroProps) {
         </AnimatePresence>
       </motion.div>
       <div className="hero__shade" />
+      {/* A red light that drifts with the pointer, between the backdrop and the copy. */}
+      <motion.div className="hero__light" style={{ x: lightX, y: lightY }} aria-hidden="true" />
 
       <motion.div className="hero__inner" style={{ y: contentY, opacity: contentOpacity }}>
         <motion.div className="hero__copy" style={{ x: copyX }}>
