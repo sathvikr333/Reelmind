@@ -109,8 +109,10 @@ export function Hero({ movies }: HeroProps) {
         <AnimatePresence initial={false}>
           <motion.img
             key={movie.id}
-            src={backdropUrl(movie.backdropPath, 'original')}
+            src={backdropUrl(movie.backdropPath, 'w1280')}
             alt=""
+            fetchPriority="high"
+            decoding="async"
             initial={{ opacity: 0, scale: 1.08 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
@@ -189,7 +191,7 @@ export function Hero({ movies }: HeroProps) {
                 transition={{ duration: 1.1, ease: EASE, delay: 0.1 }}
               >
                 <span className="hero__poster-glow" />
-                <img src={posterUrl(movie.posterPath, 'w500')} alt="" />
+                <img src={posterUrl(movie.posterPath, 'w500')} alt="" width={500} height={750} decoding="async" />
                 <span className="hero__poster-sheen" />
                 <span className="hero__poster-frame" />
               </motion.div>
