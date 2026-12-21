@@ -77,6 +77,8 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
               alt={`${movie.title} ${variant}`}
               loading="lazy"
               decoding="async"
+              width={variant === 'poster' ? 342 : 780}
+              height={variant === 'poster' ? 513 : 439}
               onLoad={() => setLoaded(true)}
             />
           </div>
