@@ -60,7 +60,7 @@
 <main>
   <div class="eyebrow">Interview Q&amp;A</div>
   <h1>Questions this project invites</h1>
-  <p class="meta">Last updated 2026-12-20 &middot; grows every time we add a feature.</p>
+  <p class="meta">Last updated 2026-12-22 &middot; grows every time we add a feature.</p>
   <div class="box"><strong>Be honest about status.</strong> Each answer is tagged <span class="tag">built</span> (you can demo it) or <span class="tag plan">planned</span> (it is on the roadmap; say "I designed X and I'm implementing it", never "I built it"). Interviewers probe that line.</div>
 
   <div class="controls">
@@ -77,7 +77,7 @@ const QA = [
 /* ---------------- Project & architecture ---------------- */
 { c:'Project', s:'built', q:'Walk me through ReelMind in one minute.',
   a:`<p>ReelMind is a movie discovery and logging app: browse trending and top-rated films, search and filter, keep a watchlist, read and write reviews, see personal analytics. I built it as a learning project to practise how real systems are structured.</p>
-  <p>The frontend (React 19 + TypeScript + Vite) is finished against mock data, with an <code>api/</code> layer as the only data source. The database schema (PostgreSQL, 8 tables) is designed and applied. The next phase is a FastAPI backend with SQLAlchemy, Alembic migrations and real authentication.</p>` },
+  <p>The frontend (React 19 + TypeScript + Vite) is finished against mock data, with an <code>api/</code> layer as the only data source. The database (PostgreSQL, 8 tables) is modelled with SQLAlchemy and created by Alembic migrations, and the FastAPI app connects to it. Next: loading real films from TMDB, the movie endpoints, then real authentication.</p>` },
 { c:'Project', s:'built', q:'Why did you put all data access in one <code>api/</code> folder?',
   a:`<p>So components never know where data comes from. Today each function reads mock data and waits 400ms to imitate a network call; later each becomes a <code>fetch()</code> to FastAPI. Only those function bodies change, no component does.</p>
   <p>It also keeps business rules in one place. For example <code>searchMovies</code> filters and <code>getAnalytics</code> aggregates there, mirroring SQL the backend will run.</p>` },
@@ -85,7 +85,7 @@ const QA = [
   a:`<p>It lets you design and test every state (loading, empty, error, success) without waiting for a server, and it forces a clear contract: the <code>Movie</code> TypeScript type is what the JSON must look like. The fake latency makes loading states real so they get built, not forgotten.</p>
   <p>Trade-off: mock data can hide real problems (slow queries, pagination, failures). I add fake delays and a rejection path to reduce that.</p>` },
 { c:'Project', s:'built', q:'The database rows are not in git. How would a teammate get working data?',
-  a:`<p>Git carries code and the schema, never data. A teammate clones, creates the database and runs <code>schema.sql</code> (later <code>alembic upgrade head</code>), then runs a seed script that imports films from TMDB. Real user data never leaves production; locally you use seeded or fake data.</p>` },
+  a:`<p>Git carries code and the schema, never data. A teammate clones, creates the database and runs <code>alembic upgrade head</code> to build the tables, then runs a seed script that imports films from TMDB. Real user data never leaves production; locally you use seeded or fake data.</p>` },
 { c:'Project', s:'plan', q:'What happens if your laptop dies?',
   a:`<p>Code is on GitHub, so nothing important is lost. Local database rows are disposable practice data that a seed script recreates. In production the data lives in a managed Postgres (for example AWS RDS) with automated backups and point-in-time recovery, so no laptop ever holds the only copy. Rule: if losing it would hurt, it needs a second copy elsewhere.</p>` },
 { c:'Project', s:'built', q:'What was the hardest bug, and what did it teach you?',
@@ -201,10 +201,31 @@ FROM diary WHERE user_id = $1 GROUP BY 1 ORDER BY 1;</pre>
   a:`<p>Never build SQL by joining strings with user input. Use parameterised queries (<code>WHERE id = $1</code>) or an ORM like SQLAlchemy, so input is data and never code. Add validation (Pydantic) at the edge and least-privilege database users.</p>` },
 { c:'Backend', s:'plan', q:'Why validate on the server if the form already validates?',
   a:`<p>The browser is untrusted: anyone can send requests without your UI. Client checks are for user experience; server checks are for correctness and security. That's why the review rules (rating 1 to 10, 20 to 1000 characters) live in <code>api/reviews.ts</code>, shaped like the server's checks, and the database also has <code>CHECK</code> constraints.</p>` },
-{ c:'Backend', s:'plan', q:'What is CORS and why will you need it?',
-  a:`<p>Browsers block a page on one origin from reading responses from another unless the server allows it. The React dev server (port 5173) and FastAPI (another port) are different origins, so the API must send CORS headers allowing that origin. It's a browser protection, not server security, so authentication is still required.</p>` },
+{ c:'Backend', s:'built', q:'What is CORS and why do you need it?',
+  a:`<p>Browsers block a page on one origin from reading responses from another unless the server allows it. The React dev server (port 5173) and FastAPI (another port) are different origins, so the API sends CORS headers allowing that origin: <code>CORSMiddleware</code> in <code>app/main.py</code> allows <code>http://localhost:5173</code>. It's a browser protection, not server security, so authentication is still required.</p>` },
 { c:'Backend', s:'plan', q:'Why FastAPI and Pydantic?',
   a:`<p>FastAPI gives async support, automatic OpenAPI docs and dependency injection. Pydantic models validate and serialise request and response data from type hints, so invalid input is rejected with a clear 422 before it reaches business logic. The TypeScript <code>Movie</code> type on the frontend and the Pydantic model on the backend describe the same contract.</p>` },
+
+{ c:'Backend', s:'built', q:'What is the difference between the engine and a session in SQLAlchemy?',
+  a:`<p>The <strong>engine</strong> is created once per app and owns a <em>connection pool</em>: opening a Postgres connection is slow, so a few are kept open and reused. A <strong>session</strong> is one unit of work: it tracks the objects you loaded or changed and sends them together on <code>commit()</code>, inside one transaction.</p>
+  <p>In ReelMind, <code>database.py</code> creates one engine with <code>pool_pre_ping=True</code> (check a pooled connection is alive before use) and a <code>SessionLocal</code> factory.</p>` },
+{ c:'Backend', s:'built', q:'Why one session per request? Why is <code>close()</code> in a <code>finally</code>?',
+  a:`<p>A session holds a transaction. If requests shared one, request A's half-finished changes could be committed by request B, a rollback in A would undo B's work, and two requests could use one connection at once. So <code>get_db()</code> creates a session, <code>yield</code>s it to the route, and closes it in <code>finally</code>, which runs even if the route raised an error. Otherwise a crash would leak a connection, and the pool would eventually run out.</p>` },
+{ c:'Backend', s:'built', q:'How do you manage configuration and secrets?',
+  a:`<p>Values that differ per machine (database URL, later the JWT secret and TMDB key) come from environment variables, read by a pydantic-settings <code>Settings</code> class; locally they live in a gitignored <code>.env</code>. Required settings have no default, so a missing value stops the app at startup instead of silently connecting somewhere wrong. Alembic reads the same settings, so no password is ever written into <code>alembic.ini</code>.</p>` },
+{ c:'Backend', s:'built', q:'How does your <code>/health</code> endpoint work, and why does it query the database?',
+  a:`<p>It runs <code>SELECT 1</code> through a request-scoped session. A health check that only returns "ok" proves Python is running; one that touches the database proves the app can do real work. Load balancers and deploy tools use this to decide whether to send traffic to an instance.</p>` },
+{ c:'Database', s:'built', q:'How do you map your tables to SQLAlchemy models? Give some tricky cases.',
+  a:`<ul><li><code>Mapped[str]</code> is <code>NOT NULL</code>; <code>Mapped[str | None]</code> is nullable.</li>
+  <li><code>server_default=func.now()</code> makes Postgres fill timestamps; <code>onupdate=func.now()</code> refreshes <code>updated_at</code> on each ORM update.</li>
+  <li>The link table <code>movie_genres</code> has a composite primary key: <code>primary_key=True</code> on both foreign-key columns.</li>
+  <li>Pair rules (<code>UniqueConstraint("user_id", "movie_id")</code>), <code>CheckConstraint</code>s and indexes go in <code>__table_args__</code>, with explicit names so errors and migrations are readable.</li>
+  <li><code>ForeignKey</code> takes the <em>table</em> name (<code>"movies.id"</code>), not the class name.</li></ul>` },
+{ c:'Database', s:'built', q:'Why enforce rules in the database if the API also validates?',
+  a:`<p>The database is the last line of defence: any bug, script or second service that bypasses the API still can't write bad data. I verified it after the migration: Postgres rejected a rating of 11 with <code>CheckViolation</code> and a duplicate user/film rating with <code>UniqueViolation</code>. The API validates too, but for good error messages, not for correctness.</p>` },
+{ c:'CSS & UX', s:'built', q:'What are LCP and CLS, and how did you improve them?',
+  a:`<p><strong>LCP</strong> (Largest Contentful Paint) is when the biggest thing on screen appears; under 2.5s is good. <strong>CLS</strong> (Cumulative Layout Shift) measures content jumping around; under 0.1 is good. ReelMind measured 3.54s and 0.12.</p>
+  <p>The hero loaded TMDB's <code>original</code> backdrop (often 4K, several MB), so I switched to <code>w1280</code> and added <code>fetchpriority="high"</code>; gave images <code>width</code>/<code>height</code> so the browser reserves space; and preloaded the fonts. Honest status: not yet re-measured, and production builds should be measured, not the dev server.</p>` },
 
 /* ---------------- DevOps & system design ---------------- */
 { c:'DevOps', s:'plan', q:'Why Docker, and what would your compose file contain?',
@@ -219,8 +240,9 @@ FROM diary WHERE user_id = $1 GROUP BY 1 ORDER BY 1;</pre>
   <p>CI stops bad code; CD makes deploying boring and repeatable. Migrations run as a deploy step.</p>` },
 { c:'DevOps', s:'plan', q:'What would you cache with Redis, and how do you invalidate it?',
   a:`<p>Cache expensive, frequently read, rarely changing data: TMDB responses, trending and top-rated lists, a film's details. Use a TTL (time to live) as the safety net, and delete the key when the source changes (for example after a review is added, drop that film's review summary). Don't cache before measuring: first find the slow endpoint, then fix it.</p>` },
-{ c:'DevOps', s:'plan', q:'Why Alembic migrations instead of the <code>schema.sql</code> file?',
-  a:`<p><code>schema.sql</code> drops and recreates, which destroys data. Migrations are ordered, versioned changes ("add column X") committed to git; every environment runs <code>alembic upgrade head</code> and ends up identical, and you can roll back. It's how a schema changes safely once real data exists.</p>` },
+{ c:'DevOps', s:'built', q:'Why Alembic migrations instead of the <code>schema.sql</code> file?',
+  a:`<p><code>schema.sql</code> drops and recreates, which destroys data. Migrations are ordered, versioned changes ("add column X") committed to git; every environment runs <code>alembic upgrade head</code> and ends up identical, and you can roll back. It's how a schema changes safely once real data exists.</p>
+  <p>In ReelMind: <code>env.py</code> points Alembic at the models' <code>Base.metadata</code>, <code>--autogenerate</code> wrote the first migration, and I tested upgrade, downgrade and upgrade again. Autogenerate output must be read before applying: it can't detect a rename (it sees drop + add, which deletes data).</p>` },
 { c:'DevOps', s:'plan', q:'How would the app scale if traffic grew 100x?',
   a:`<ol><li>Measure first; find the bottleneck.</li><li>Add indexes and fix slow queries.</li><li>Cache hot reads in Redis, serve static assets from a CDN.</li><li>Run several stateless API containers behind a load balancer (stateless is why JWT or shared sessions matter).</li><li>Add Postgres read replicas; move slow work (TMDB sync, email) to background jobs.</li></ol>` },
 { c:'Testing', s:'built', q:'How do you test the frontend?',
@@ -233,7 +255,7 @@ FROM diary WHERE user_id = $1 GROUP BY 1 ORDER BY 1;</pre>
   <li>Scope hover styles from the start rather than retrofitting them.</li>
   <li>Define the API contract (OpenAPI) before building mock functions, so the mock and the real thing can't drift.</li></ul>` },
 { c:'Reflection', s:'built', q:'How did you use AI tools while building this, and how do you make sure you understand the code?',
-  a:`<p>Answer plainly and accurately. The truthful version: the frontend was built together with an AI assistant that wrote most of the code and explained every file; the SQL practice and the schema decisions were worked out by you, and the backend is yours to write with the assistant acting as a reviewer. Don't claim more than that.</p>
+  a:`<p>Answer plainly and accurately. The truthful version: the frontend was built together with an AI assistant that wrote most of the code and explained every file; the SQL practice and the schema decisions were worked out by you. On the backend, the assistant explains first and reviews; in practice it also wrote most of the Day 2 foundation (config, database setup, 7 of the 8 models, Alembic) at your request, and you wrote the <code>Genre</code> model with its guidance. Don't claim more than that.</p>
   <p>What makes "I understand it" true is being able to explain any file: the study notes list each bug with its cause, effect and fix, and the concepts table ties each React idea to a file. Practise by opening a random file and explaining it out loud. Interviewers care less about whether you used a tool than whether you can reason about the result.</p>` },
 ];
 

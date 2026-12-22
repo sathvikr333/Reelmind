@@ -97,11 +97,11 @@
 
 <pre>
   Browser (React)  ──►  api/ layer  ──►  FastAPI  ──►  PostgreSQL
-  what users see        the only place     (next phase)   data on disk
-                        data comes from
+  what users see        the only place     (connected     data on disk
+                        data comes from     to Postgres)
 </pre>
 
-<div class="box"><strong>Where is the data today?</strong> The frontend reads 14 mock films from <code>src/data/mockMovies.ts</code> and saves the watchlist in the browser's <code>localStorage</code>. The PostgreSQL database exists on this computer with 8 empty tables, but nothing talks to it yet. The backend connects on roadmap Day 3. Only <code>schema.sql</code> is in git; the rows never are.</div></div></section>
+<div class="box"><strong>Where is the data today?</strong> The frontend still reads 14 mock films from <code>src/data/mockMovies.ts</code> and saves the watchlist in the browser's <code>localStorage</code>. Since Day 2 the backend (<code>backend/app/</code>) <em>does</em> talk to PostgreSQL: <code>/health</code> runs a real query, and the 8 tables are created by an Alembic migration. They are still empty until the TMDB seed script runs. The frontend connects to the backend on roadmap Day 3. Only the migrations are in git; the rows never are.</div></div></section>
 <section id="2-the-database"><h2>2. The database</h2><div class="body">
 <p>PostgreSQL 17 runs as a Windows service. Its files live in its own data directory on disk, not in the project folder. Eight tables:</p>
 <div class="tablewrap"><table>
@@ -124,7 +124,45 @@
   <li><strong>Upsert</strong>: <code>INSERT ... ON CONFLICT DO UPDATE</code> inserts, or updates if the unique pair already exists. This is how "change my rating" will work.</li>
   <li><strong>DROP vs DELETE vs TRUNCATE</strong>: remove the table, remove chosen rows, remove all rows.</li>
   <li><strong>Index</strong>: a sorted lookup structure that makes a query fast, e.g. <code>diary (user_id, watched_on)</code> for "my diary, newest first".</li>
-</ul></div></section>
+</ul>
+
+<h3>Day 2: Python talks to the database</h3>
+<pre>
+FastAPI route ──► get_db() ──► Session ──► Engine ──► psycopg ──► PostgreSQL
+(handles HTTP)    one per       one unit    pool of     driver:
+                  request       of work     connections speaks Postgres
+</pre>
+<div class="tablewrap"><table>
+  <tr><th>File (in <code>backend/</code>)</th><th>Job</th><th>Why it is built this way</th></tr>
+  <tr><td><code>.env</code> (gitignored)</td><td>Holds <code>DATABASE_URL</code> with the real password.</td><td>Secrets never go in code: git history keeps them forever. Each machine has its own <code>.env</code>; servers use real environment variables.</td></tr>
+  <tr><td><code>app/config.py</code></td><td>A <code>Settings</code> class (pydantic-settings) that reads <code>.env</code>.</td><td><code>database_url</code> has <strong>no default</strong>: if it's missing the app refuses to start (fail fast) instead of quietly connecting to the wrong database.</td></tr>
+  <tr><td><code>app/database.py</code></td><td>The engine, <code>SessionLocal</code>, the <code>Base</code> class and <code>get_db()</code>.</td><td>One engine for the whole app (opening connections is slow, so it pools them). A <em>new</em> session per request, closed in <code>finally</code> so it closes even when the request crashes.</td></tr>
+  <tr><td><code>app/models.py</code></td><td>8 model classes, one per table.</td><td>Routes work with <code>User</code>/<code>Movie</code> objects instead of SQL strings. You wrote <code>Genre</code>.</td></tr>
+  <tr><td><code>app/main.py</code></td><td>The new app: CORS + <code>/health</code>.</td><td><code>/health</code> runs <code>SELECT 1</code>, so it proves the database is reachable, not just that Python is running. Run with <code>uvicorn app.main:app --reload</code>.</td></tr>
+  <tr><td><code>alembic.ini</code>, <code>migrations/</code></td><td>Versioned schema changes.</td><td><code>env.py</code> reads the URL from <code>.env</code> (so no password in <code>alembic.ini</code>) and compares against <code>Base.metadata</code>.</td></tr>
+</table></div>
+
+<h4>Mapping SQL to a model</h4>
+<div class="tablewrap"><table>
+  <tr><th>SQL</th><th>SQLAlchemy 2.0</th></tr>
+  <tr><td><code>SERIAL PRIMARY KEY</code></td><td><code>id: Mapped[int] = mapped_column(primary_key=True)</code> &mdash; every table owns its own id.</td></tr>
+  <tr><td><code>TEXT NOT NULL</code> / <code>TEXT</code></td><td><code>Mapped[str]</code> / <code>Mapped[str | None]</code> &mdash; <code>| None</code> means the column may be empty.</td></tr>
+  <tr><td><code>REAL</code>, <code>DATE</code>, <code>TIMESTAMPTZ</code></td><td><code>float</code>, <code>date</code>, <code>DateTime(timezone=True)</code></td></tr>
+  <tr><td><code>UNIQUE</code></td><td><code>mapped_column(unique=True)</code>; for a pair: <code>UniqueConstraint("user_id", "movie_id")</code> in <code>__table_args__</code></td></tr>
+  <tr><td><code>DEFAULT now()</code></td><td><code>server_default=func.now()</code>: <em>Postgres</em> fills it, not Python. <code>onupdate=func.now()</code> refreshes <code>updated_at</code> on every update.</td></tr>
+  <tr><td><code>REFERENCES movies(id) ON DELETE CASCADE</code></td><td><code>ForeignKey("movies.id", ondelete="CASCADE")</code> &mdash; uses the <em>table</em> name, not the class name.</td></tr>
+  <tr><td><code>PRIMARY KEY (movie_id, genre_id)</code></td><td><code>primary_key=True</code> on both columns (composite key).</td></tr>
+  <tr><td><code>CHECK (...)</code>, <code>CREATE INDEX</code></td><td><code>CheckConstraint(...)</code>, <code>Index(...)</code> in <code>__table_args__</code></td></tr>
+</table></div>
+
+<h4>The Alembic workflow (from now on, never edit <code>schema.sql</code>)</h4>
+<ol>
+  <li>Change a model in <code>models.py</code>.</li>
+  <li><code>alembic revision --autogenerate -m "what changed"</code> writes a migration by comparing the models with the database.</li>
+  <li><strong>Read the generated file.</strong> Autogenerate can miss things (it doesn't detect renames, for example; a rename looks like drop + add, which would delete data).</li>
+  <li><code>alembic upgrade head</code> applies it. <code>alembic downgrade -1</code> undoes the last one; <code>alembic current</code> shows the version.</li>
+</ol>
+<div class="box tip"><strong>Verified on Day 2:</strong> upgrade, downgrade and upgrade again all work; Postgres rejected a rating of 11 (<code>CheckViolation</code>) and a second rating for the same user and film (<code>UniqueViolation</code>). The rules live in the database, so even a buggy API can't break them.</div></div></section>
 <section id="3-the-frontend"><h2>3. The frontend</h2><div class="body">
 <p>Vite + React 19 + TypeScript, react-router-dom 7, <code>motion</code> for animation, plain CSS with design tokens (CSS variables in <code>tokens.css</code>). No UI library, so the design is ours. Palette: black #050505, charcoal #111, red #FF3155, gold #FFD000, no purple.</p>
 
@@ -187,7 +225,9 @@ src/
   <tr><td>Frontend 6</td><td><strong>Touch review</strong>: hover effects only where hover exists, 44px tap targets, no tap delay, card lift off on touch. Tested with touch emulation.</td><td><span class="tag done">done</span></td></tr>
   <tr><td>Frontend 7</td><td><strong>Movie details page</strong>: backdrop with parallax, tilting poster, cast, facts, trailer, watchlist, like/dislike, <strong>reviews</strong> (rating, validation, loading/success states, edit/delete, persisted), and similar films.</td><td><span class="tag done">done</span></td></tr>
   <tr><td>Frontend 8</td><td><strong>Login and sign-up UI</strong> (pretend): modal with animated tab switch, password show/hide, strength meter, validation, loading, error and success; guest vs signed-in menu. Becomes a bottom sheet on phones.</td><td><span class="tag done">done</span></td></tr>
-  <tr><td>Next</td><td>Frontend is feature-complete for the brief. Backend phase: FastAPI, SQLAlchemy, Alembic migrations, TMDB seed, real auth. Then connect the frontend by changing only the <code>api/</code> files.</td><td><span class="tag next">planned</span></td></tr>
+  <tr><td>Frontend 9</td><td><strong>Load performance</strong>: Lighthouse showed LCP 3.54s and CLS 0.12. Hero backdrop switched from TMDB <code>original</code> (often 4K, several MB) to <code>w1280</code> with <code>fetchpriority="high"</code>; images given <code>width</code>/<code>height</code> so space is reserved; fonts preloaded. Not re-measured yet.</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Day 2 &ndash; backend foundation</td><td><code>backend/app/</code>: settings from <code>.env</code>, engine and per-request sessions, CORS, <code>/health</code> that queries Postgres. 8 SQLAlchemy models. Alembic replaces <code>schema.sql</code>: the first migration creates every table. Old tables (2 test rows) dropped.</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Next</td><td>TMDB seed script (httpx) to load about 1,000 films with genres and runtimes. Then Day 3: <code>GET /movies</code>, search and the movie page, and connect the frontend by changing only the <code>api/</code> files.</td><td><span class="tag next">planned</span></td></tr>
 </table></div></div></section>
 <section id="5-problems-we-hit-and-how-we-fixed-them"><h2>5. Problems we hit and how we fixed them</h2><div class="body"><input class="search" id="bugSearch" type="search" placeholder="Search problems (e.g. foreign key, effect, hero)..." /><div class="count" id="bugCount"></div>
 <p>Every bug teaches how the system really works. For each: what it did, why it blocked us, the fix.</p>
@@ -201,6 +241,11 @@ src/
   <tr><td><code>duplicate key ... ratings_user_id_movie_id_key</code></td><td>Not a bug: the UNIQUE rule did its job and stopped a second rating by the same user for the same film.</td><td>Use an upsert (<code>ON CONFLICT DO UPDATE</code>) when the intent is "set my rating".</td></tr>
   <tr><td>Test reviews pointed at the wrong film</td><td>Ids come from the sequence and don't match what you assume.</td><td>Look the ids up before inserting.</td></tr>
   <tr><td><code>-f backend/sql/schema.sql</code> "no such file"</td><td>The path is relative to the folder you are in.</td><td>Run from the project root, or use <code>-f schema.sql</code> inside <code>backend\sql</code>.</td></tr>
+  <tr><td><code>/health</code> gave <code>Internal Server Error</code></td><td><code>.env</code> still had the placeholder <code>YOUR_PASSWORD</code>, so Postgres answered <code>password authentication failed</code>. The browser only shows "500"; the real reason is in the uvicorn terminal.</td><td>Put the real password in <code>.env</code> and restart uvicorn (<code>--reload</code> doesn't watch <code>.env</code>). Lesson: read the server terminal first.</td></tr>
+  <tr><td><code>{"detail":"Not Found"}</code> at <code>http://127.0.0.1:8000/</code></td><td>Not a crash: the new <code>app/main.py</code> has no <code>/</code> route, only <code>/health</code>. FastAPI answers 404 for any URL without a route.</td><td>Open <code>/health</code>, or <code>/docs</code> to see every route that exists.</td></tr>
+  <tr><td><code>NameError: name '___' is not defined</code></td><td>The skeleton's blanks were left in. To Python, <code>___</code> is a variable name, and nothing with that name exists.</td><td>Replace every blank before running.</td></tr>
+  <tr><td><code>Genre</code>: <code>id = Movie.id</code> &rarr; <code>could not assemble any primary key columns</code></td><td>The id tried to <em>borrow</em> the movies table's column, so <code>genres</code> had no primary key of its own. Movie 1 and genre 1 are unrelated. (Earlier attempts also mixed in <code>movie_id</code>/<code>genre_id</code>, which belong to the link table <code>movie_genres</code>.)</td><td><code>id: Mapped[int] = mapped_column(primary_key=True)</code>. To <em>point at</em> another table, use <code>ForeignKey</code> in the link table.</td></tr>
+  <tr><td>Fixed the code, same error again</td><td>The edit was made in VS Code but not saved; Python reads the file on disk.</td><td>A &#9679; on the editor tab means unsaved. Ctrl+S, then re-run.</td></tr>
   <tr><td><code>return updated.model_dump</code> in <code>backend/main.py</code></td><td>Missing <code>()</code>: returns the <em>method itself</em>, not the data, so the response is wrong or errors.</td><td>Call it: <code>model_dump()</code>. (Your task; check it is fixed.)</td></tr>
 </table></div>
 
@@ -236,8 +281,8 @@ src/
   <tr><th>Concern</th><th>Real practice</th><th>In ReelMind</th></tr>
   <tr><td>Code</td><td>Git + GitHub</td><td>Done. Push often; unpushed work is the only thing a dead laptop destroys.</td></tr>
   <tr><td>Same setup everywhere</td><td>Docker, lockfiles, a README</td><td>Docker comes in the "ship it" phase.</td></tr>
-  <tr><td>Table structure</td><td>Versioned migrations (Alembic)</td><td>Replaces hand-run <code>schema.sql</code> on Day 2.</td></tr>
-  <tr><td>Data</td><td>Never in git. Seed scripts locally; managed database with automatic backups in production</td><td>TMDB seed script on Day 2; managed Postgres at deploy.</td></tr>
+  <tr><td>Table structure</td><td>Versioned migrations (Alembic)</td><td>Done on Day 2: <code>alembic upgrade head</code> builds every table; <code>schema.sql</code> is kept only as history.</td></tr>
+  <tr><td>Data</td><td>Never in git. Seed scripts locally; managed database with automatic backups in production</td><td>TMDB seed script next; managed Postgres at deploy.</td></tr>
   <tr><td>Secrets</td><td>Never in git: <code>.env</code> locally, a secrets manager in production</td><td><code>.env</code> is gitignored. The local dev password must never be used on a deployed database.</td></tr>
   <tr><td>Deploying</td><td>CI runs tests, CD builds an image and deploys</td><td>GitHub Actions in the "ship it" phase.</td></tr>
 </table></div></div></section>
