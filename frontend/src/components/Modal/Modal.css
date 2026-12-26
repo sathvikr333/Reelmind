@@ -2,8 +2,13 @@
   position: fixed;
   inset: 0;
   z-index: var(--z-modal);
-  display: grid;
-  place-items: center;
+  /* A dialog taller than the window (sign-up on a 720px laptop screen) must
+     scroll, not be cut off. margin: auto on the panel centres it when it
+     fits and starts it at the top when it doesn't; grid centring would
+     instead push the top out of reach. */
+  display: flex;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--gutter);
   background: rgba(5, 5, 5, 0.86);
   backdrop-filter: blur(6px);
@@ -12,6 +17,7 @@
 
 .modal__panel {
   position: relative;
+  margin: auto;
   width: min(1100px, 100%);
   transform-origin: 50% 100%;
 }
@@ -57,11 +63,12 @@
 
 @media (max-width: 520px) {
   .modal {
-    align-items: end;
     padding: 0;
   }
 
+  /* Bottom sheet: pinned to the bottom when it fits, scrollable when not. */
   .modal__panel--narrow {
     width: 100%;
+    margin-bottom: 0;
   }
 }

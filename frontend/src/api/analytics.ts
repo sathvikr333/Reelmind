@@ -68,7 +68,7 @@ export function getAnalytics(): Promise<AnalyticsSummary> {
     .sort((a, b) => b.count - a.count || a.genre.localeCompare(b.genre))
     .slice(0, 6);
 
-  const minutes = watches.reduce((sum, w) => sum + w.movie.runtimeMinutes, 0);
+  const minutes = watches.reduce((sum, w) => sum + (w.movie.runtimeMinutes ?? 0), 0);
   const ratingSum = watches.reduce((sum, w) => sum + w.rating, 0);
 
   const summary: AnalyticsSummary = {

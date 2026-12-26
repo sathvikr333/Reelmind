@@ -7,7 +7,7 @@ import { PageHeader } from '../components/PageHeader/PageHeader';
 import { Icon } from '../components/Icon';
 import { useWatchlist } from '../context/watchlistContext';
 import { useAsync } from '../hooks/useAsync';
-import { releaseYear } from '../utils/format';
+import { joinMeta, releaseYear } from '../utils/format';
 import './AnalyticsPage.css';
 
 const dateFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short' });
@@ -108,7 +108,7 @@ export function AnalyticsPage() {
                       <span className="recent__text">
                         <strong>{entry.movie.title}</strong>
                         <small>
-                          {releaseYear(entry.movie)} · watched {formatDate(entry.watchedOn)}
+                          {joinMeta([releaseYear(entry.movie), `watched ${formatDate(entry.watchedOn)}`])}
                         </small>
                       </span>
                       <span className="recent__rating">

@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { motion, useMotionTemplate, useMotionValue, useReducedMotion, useSpring, useTransform } from 'motion/react';
 import type { Movie } from '../../types/movie';
 import { backdropUrl, posterUrl } from '../../api/images';
-import { formatRuntime, releaseYear } from '../../utils/format';
+import { formatRating, formatRuntime, joinMeta, releaseYear } from '../../utils/format';
+import { PosterFallback } from '../PosterFallback/PosterFallback';
 import { useWatchlist } from '../../context/watchlistContext';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { Icon } from '../Icon';
@@ -52,8 +53,12 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
     py.set(0.5);
   }
 
+  // A wide card for a film without a backdrop falls back to its poster
+  // (cropped by object-fit) rather than an empty frame.
   const image =
-    variant === 'poster' ? posterUrl(movie.posterPath, 'w342') : backdropUrl(movie.backdropPath, 'w780');
+    variant === 'backdrop' && movie.backdropPath
+      ? backdropUrl(movie.backdropPath, 'w780')
+      : posterUrl(movie.posterPath, variant === 'poster' ? 'w342' : 'w780');
 
   return (
     <article className={`card card--${variant}`}>
@@ -61,7 +66,7 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
         {/* Two layers behind the frame give the card depth: a blurred copy of
             the artwork that "casts its colours" on the page, and a soft
             contact shadow on the floor under it. Both react to hover. */}
-        <span className="card__aura" style={{ backgroundImage: `url(${image})` }} aria-hidden="true" />
+        <span className="card__aura" style={image ? { backgroundImage: `url(${image})` } : undefined} aria-hidden="true" />
         <span className="card__floor" aria-hidden="true" />
         <motion.div
           className="card__frame"
@@ -71,16 +76,20 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
           whileHover={reduceMotion || !canHover ? undefined : { z: 36, scale: 1.02 }}
           transition={{ type: 'spring', stiffness: 260, damping: 22 }}
         >
-          <div className={`card__media${loaded ? ' is-loaded' : ''}`}>
-            <img
-              src={image}
-              alt={`${movie.title} ${variant}`}
-              loading="lazy"
-              decoding="async"
-              width={variant === 'poster' ? 342 : 780}
-              height={variant === 'poster' ? 513 : 439}
-              onLoad={() => setLoaded(true)}
-            />
+          <div className={`card__media${loaded || !image ? ' is-loaded' : ''}`}>
+            {image ? (
+              <img
+                src={image}
+                alt={`${movie.title} ${variant}`}
+                loading="lazy"
+                decoding="async"
+                width={variant === 'poster' ? 342 : 780}
+                height={variant === 'poster' ? 513 : 439}
+                onLoad={() => setLoaded(true)}
+              />
+            ) : (
+              <PosterFallback title={movie.title} year={releaseYear(movie)} />
+            )}
           </div>
 
           <motion.span className="card__glare" style={{ background: glare }} aria-hidden="true" />
@@ -88,7 +97,7 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
           <div className="card__overlay">
             {variant === 'backdrop' && <h3 className="card__overlay-title">{movie.title}</h3>}
             <p className="card__overlay-meta">
-              {movie.genres.join(' / ')} · {formatRuntime(movie.runtimeMinutes)}
+              {joinMeta([movie.genres.join(' / '), formatRuntime(movie.runtimeMinutes)])}
             </p>
             <span className="card__overlay-cta">
               View details <Icon name="arrow-right" />
@@ -101,9 +110,9 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
           <p className="card__meta">
             <span className="card__rating">
               <Icon name="star" />
-              {movie.tmdbRating.toFixed(1)}
+              {formatRating(movie.tmdbRating)}
             </span>
-            <span>{releaseYear(movie)}</span>
+            {releaseYear(movie) && <span>{releaseYear(movie)}</span>}
           </p>
         </div>
       </Link>

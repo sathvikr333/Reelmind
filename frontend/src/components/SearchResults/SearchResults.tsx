@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { searchMovies } from '../../api/movies';
+import { SEARCH_PAGE_SIZE, searchMovies } from '../../api/movies';
 import { useAsync } from '../../hooks/useAsync';
 import { useSearchActions, useSearchFilters } from '../../hooks/useSearchFilters';
 import { PageHeader } from '../PageHeader/PageHeader';
@@ -30,7 +30,8 @@ export function SearchResults() {
         <div className="results__status" aria-live="polite">
           {results.status === 'success' && (
             <span>
-              {results.data.length} {results.data.length === 1 ? 'film' : 'films'}
+              {results.data.total} {results.data.total === 1 ? 'film' : 'films'}
+              {results.data.total > SEARCH_PAGE_SIZE && ` · showing the top ${SEARCH_PAGE_SIZE}`}
             </span>
           )}
           <button type="button" className="btn btn--link" onClick={clearAll}>
@@ -49,16 +50,16 @@ export function SearchResults() {
 
       {results.status === 'error' && <p className="results__note">Search failed. Please try again.</p>}
 
-      {results.status === 'success' && results.data.length === 0 && (
+      {results.status === 'success' && results.data.total === 0 && (
         <div className="results__empty">
           <p className="results__empty-title">Nothing in the archive</p>
           <p>No film matches that. Try fewer filters.</p>
         </div>
       )}
 
-      {results.status === 'success' && results.data.length > 0 && (
+      {results.status === 'success' && results.data.movies.length > 0 && (
         <div className="results__grid">
-          {results.data.map((movie, index) => (
+          {results.data.movies.map((movie, index) => (
             <motion.div
               key={movie.id}
               initial={{ opacity: 0, y: 24 }}
