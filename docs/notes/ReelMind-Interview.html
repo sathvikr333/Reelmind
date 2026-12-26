@@ -60,7 +60,7 @@
 <main>
   <div class="eyebrow">Interview Q&amp;A</div>
   <h1>Questions this project invites</h1>
-  <p class="meta">Last updated 2026-12-22 &middot; grows every time we add a feature.</p>
+  <p class="meta">Last updated 2026-12-26 &middot; grows every time we add a feature.</p>
   <div class="box"><strong>Be honest about status.</strong> Each answer is tagged <span class="tag">built</span> (you can demo it) or <span class="tag plan">planned</span> (it is on the roadmap; say "I designed X and I'm implementing it", never "I built it"). Interviewers probe that line.</div>
 
   <div class="controls">
@@ -77,7 +77,7 @@ const QA = [
 /* ---------------- Project & architecture ---------------- */
 { c:'Project', s:'built', q:'Walk me through ReelMind in one minute.',
   a:`<p>ReelMind is a movie discovery and logging app: browse trending and top-rated films, search and filter, keep a watchlist, read and write reviews, see personal analytics. I built it as a learning project to practise how real systems are structured.</p>
-  <p>The frontend (React 19 + TypeScript + Vite) is finished against mock data, with an <code>api/</code> layer as the only data source. The database (PostgreSQL, 8 tables) is modelled with SQLAlchemy and created by Alembic migrations, and the FastAPI app connects to it. Next: loading real films from TMDB, the movie endpoints, then real authentication.</p>` },
+  <p>The frontend (React 19 + TypeScript + Vite) is finished against mock data, with an <code>api/</code> layer as the only data source. The database (PostgreSQL, 8 tables) is modelled with SQLAlchemy and created by Alembic migrations, and the FastAPI app connects to it. A seed script has loaded about 1,000 real films from TMDB. Next: the movie endpoints, then real authentication.</p>` },
 { c:'Project', s:'built', q:'Why did you put all data access in one <code>api/</code> folder?',
   a:`<p>So components never know where data comes from. Today each function reads mock data and waits 400ms to imitate a network call; later each becomes a <code>fetch()</code> to FastAPI. Only those function bodies change, no component does.</p>
   <p>It also keeps business rules in one place. For example <code>searchMovies</code> filters and <code>getAnalytics</code> aggregates there, mirroring SQL the backend will run.</p>` },
@@ -85,7 +85,7 @@ const QA = [
   a:`<p>It lets you design and test every state (loading, empty, error, success) without waiting for a server, and it forces a clear contract: the <code>Movie</code> TypeScript type is what the JSON must look like. The fake latency makes loading states real so they get built, not forgotten.</p>
   <p>Trade-off: mock data can hide real problems (slow queries, pagination, failures). I add fake delays and a rejection path to reduce that.</p>` },
 { c:'Project', s:'built', q:'The database rows are not in git. How would a teammate get working data?',
-  a:`<p>Git carries code and the schema, never data. A teammate clones, creates the database and runs <code>alembic upgrade head</code> to build the tables, then runs a seed script that imports films from TMDB. Real user data never leaves production; locally you use seeded or fake data.</p>` },
+  a:`<p>Git carries code and the schema, never data. A teammate clones, creates the database and runs <code>alembic upgrade head</code> to build the tables, then runs <code>python -m scripts.seed_tmdb</code>, which imports about 1,000 films from TMDB. It upserts on <code>tmdb_id</code>, so it is safe to run again. Real user data never leaves production; locally you use seeded or fake data.</p>` },
 { c:'Project', s:'plan', q:'What happens if your laptop dies?',
   a:`<p>Code is on GitHub, so nothing important is lost. Local database rows are disposable practice data that a seed script recreates. In production the data lives in a managed Postgres (for example AWS RDS) with automated backups and point-in-time recovery, so no laptop ever holds the only copy. Rule: if losing it would hurt, it needs a second copy elsewhere.</p>` },
 { c:'Project', s:'built', q:'What was the hardest bug, and what did it teach you?',
@@ -226,6 +226,15 @@ FROM diary WHERE user_id = $1 GROUP BY 1 ORDER BY 1;</pre>
 { c:'CSS & UX', s:'built', q:'What are LCP and CLS, and how did you improve them?',
   a:`<p><strong>LCP</strong> (Largest Contentful Paint) is when the biggest thing on screen appears; under 2.5s is good. <strong>CLS</strong> (Cumulative Layout Shift) measures content jumping around; under 0.1 is good. ReelMind measured 3.54s and 0.12.</p>
   <p>The hero loaded TMDB's <code>original</code> backdrop (often 4K, several MB), so I switched to <code>w1280</code> and added <code>fetchpriority="high"</code>; gave images <code>width</code>/<code>height</code> so the browser reserves space; and preloaded the fonts. Honest status: not yet re-measured, and production builds should be measured, not the dev server.</p>` },
+{ c:'Backend', s:'built', q:'How did you load real movie data, and what makes the import safe to re-run?',
+  a:`<p>A script, <code>scripts/seed_tmdb.py</code>, calls the TMDB API with httpx: the genre list, then about 50 pages of popular films for their ids, then each film's details endpoint (only that one has the runtime that analytics needs). The token goes in an <code>Authorization: Bearer</code> header, never in the URL, because URLs end up in logs.</p>
+  <p>Each film is an <strong>upsert</strong>: <code>INSERT ... ON CONFLICT (tmdb_id) DO UPDATE</code>. Running it twice updates rows instead of duplicating them, which makes it <em>idempotent</em>. It commits every 100 films so an interrupted run keeps its progress. Result: 993 films, 19 genres, 2,785 links.</p>` },
+{ c:'Backend', s:'built', q:'Which HTTP errors should a client retry, and how?',
+  a:`<p>Only errors where waiting can help: network failures (this network really does reset TLS connections, <code>WinError 10054</code>), <code>429 Too Many Requests</code> (wait as long as <code>Retry-After</code> says) and <code>5xx</code> server errors. A <code>404</code> or a <code>401</code> bad token fails the same way every time, so retrying only wastes requests.</p>
+  <p>Use <strong>exponential backoff</strong> (1, 2, 4, 8s) with a cap on attempts, so a struggling server gets room to recover. Production code adds random <em>jitter</em> so many clients don't retry at the same moment. In my seed script a review caught that an error outlasting all retries crashed the whole run; now that film is skipped, and I tested each case with httpx's <code>MockTransport</code>.</p>` },
+{ c:'Backend', s:'built', q:'Your seed script uses threads. Why, and what must not be shared between them?',
+  a:`<p>The work is waiting on the network, not using the CPU, so 8 threads (<code>ThreadPoolExecutor</code>) overlap 8 requests and the run is about 8x faster. Python's GIL is released while waiting on I/O, so threads help here; for CPU-heavy work they wouldn't.</p>
+  <p>The httpx <code>Client</code> is thread-safe and shared. A SQLAlchemy <code>Session</code> is <em>not</em>, so the threads only fetch, and every database write happens in the main thread as <code>pool.map</code> hands results back.</p>` },
 
 /* ---------------- DevOps & system design ---------------- */
 { c:'DevOps', s:'plan', q:'Why Docker, and what would your compose file contain?',
@@ -255,7 +264,7 @@ FROM diary WHERE user_id = $1 GROUP BY 1 ORDER BY 1;</pre>
   <li>Scope hover styles from the start rather than retrofitting them.</li>
   <li>Define the API contract (OpenAPI) before building mock functions, so the mock and the real thing can't drift.</li></ul>` },
 { c:'Reflection', s:'built', q:'How did you use AI tools while building this, and how do you make sure you understand the code?',
-  a:`<p>Answer plainly and accurately. The truthful version: the frontend was built together with an AI assistant that wrote most of the code and explained every file; the SQL practice and the schema decisions were worked out by you. On the backend, the assistant explains first and reviews; in practice it also wrote most of the Day 2 foundation (config, database setup, 7 of the 8 models, Alembic) at your request, and you wrote the <code>Genre</code> model with its guidance. Don't claim more than that.</p>
+  a:`<p>Answer plainly and accurately. The truthful version: the frontend was built together with an AI assistant that wrote most of the code and explained every file; the SQL practice and the schema decisions were worked out by you. On the backend, the assistant explains first and reviews; in practice it also wrote most of the Day 2 foundation (config, database setup, 7 of the 8 models, Alembic) at your request, and you wrote the <code>Genre</code> model with its guidance. The assistant also wrote the TMDB seed script, and later fixed the issues its own review found. Don't claim more than that.</p>
   <p>What makes "I understand it" true is being able to explain any file: the study notes list each bug with its cause, effect and fix, and the concepts table ties each React idea to a file. Practise by opening a random file and explaining it out loud. Interviewers care less about whether you used a tool than whether you can reason about the result.</p>` },
 ];
 

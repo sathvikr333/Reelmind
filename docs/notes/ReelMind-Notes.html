@@ -88,7 +88,7 @@
   <div class="eyebrow">Study guide</div>
   <h1>ReelMind</h1>
   <p class="meta">A movie discovery, logging and analytics app, built to learn backend engineering.<br />
-  Living document &middot; last updated <strong>2026-12-20</strong> &middot; updated after every feature.</p>
+  Living document &middot; last updated <strong>2026-12-26</strong> &middot; updated after every feature.</p>
 </div>
 
 
@@ -101,7 +101,7 @@
                         data comes from     to Postgres)
 </pre>
 
-<div class="box"><strong>Where is the data today?</strong> The frontend still reads 14 mock films from <code>src/data/mockMovies.ts</code> and saves the watchlist in the browser's <code>localStorage</code>. Since Day 2 the backend (<code>backend/app/</code>) <em>does</em> talk to PostgreSQL: <code>/health</code> runs a real query, and the 8 tables are created by an Alembic migration. They are still empty until the TMDB seed script runs. The frontend connects to the backend on roadmap Day 3. Only the migrations are in git; the rows never are.</div></div></section>
+<div class="box"><strong>Where is the data today?</strong> The frontend still reads 14 mock films from <code>src/data/mockMovies.ts</code> and saves the watchlist in the browser's <code>localStorage</code>. Since Day 2 the backend (<code>backend/app/</code>) <em>does</em> talk to PostgreSQL: <code>/health</code> runs a real query, and the 8 tables are created by an Alembic migration. The TMDB seed script (<code>backend/scripts/seed_tmdb.py</code>) has filled them with 993 popular films, 19 genres and 2,785 film&ndash;genre links; user tables are still empty. The frontend connects to the backend on roadmap Day 3. Only the migrations are in git; the rows never are.</div></div></section>
 <section id="2-the-database"><h2>2. The database</h2><div class="body">
 <p>PostgreSQL 17 runs as a Windows service. Its files live in its own data directory on disk, not in the project folder. Eight tables:</p>
 <div class="tablewrap"><table>
@@ -162,6 +162,23 @@ FastAPI route ──► get_db() ──► Session ──► Engine ──► ps
   <li><strong>Read the generated file.</strong> Autogenerate can miss things (it doesn't detect renames, for example; a rename looks like drop + add, which would delete data).</li>
   <li><code>alembic upgrade head</code> applies it. <code>alembic downgrade -1</code> undoes the last one; <code>alembic current</code> shows the version.</li>
 </ol>
+<h4>The TMDB seed script (<code>scripts/seed_tmdb.py</code>)</h4>
+<p>Run from <code>backend/</code>: <code>python -m scripts.seed_tmdb</code> (50 pages, about 1,000 films) or <code>--pages 1</code> for a quick test. It reads <code>TMDB_READ_TOKEN</code> from <code>.env</code>.</p>
+<ol>
+  <li><strong>Genres</strong>: <code>GET /genre/movie/list</code> &rarr; <code>genres</code> (<code>ON CONFLICT DO NOTHING</code> skips ones already there).</li>
+  <li><strong>Ids</strong>: <code>GET /movie/popular?page=N</code> &rarr; a list of TMDB ids. Adult titles and films without a poster are skipped; a <code>set</code> drops duplicates (the list shifts while we page).</li>
+  <li><strong>Details</strong>: <code>GET /movie/{id}</code> for each id, 8 at a time in threads &rarr; an <strong>upsert</strong> into <code>movies</code> on <code>tmdb_id</code>, then that film's <code>movie_genres</code> rows are replaced.</li>
+</ol>
+<div class="tablewrap"><table>
+  <tr><th>Idea</th><th>Where</th><th>Why</th></tr>
+  <tr><td>Token in a header</td><td><code>Authorization: Bearer ...</code> on one <code>httpx.Client</code></td><td>URLs end up in logs and browser history; headers don't. One client reuses connections, so far fewer TLS handshakes.</td></tr>
+  <tr><td>Idempotent re-runs</td><td><code>insert(...).on_conflict_do_update(index_elements=[Movie.tmdb_id])</code></td><td>Running it twice updates rows instead of duplicating them. "Safe to repeat" is called <em>idempotent</em>.</td></tr>
+  <tr><td>Runtime from details only</td><td><code>to_row()</code></td><td>The popular list has no runtime, and analytics needs it for "hours watched". TMDB's <code>0</code> means unknown, so we store <code>NULL</code> (our <code>CHECK</code> needs &gt; 0). 19 films have none.</td></tr>
+  <tr><td>Threads for the network, one thread for the database</td><td><code>ThreadPoolExecutor</code> + <code>pool.map</code></td><td>Waiting on 8 requests at once is ~8x faster. A <code>Session</code> must not be shared between threads, so all writes stay in the main thread.</td></tr>
+  <tr><td>Commit every 100 films</td><td><code>main()</code></td><td>An interrupted run keeps what it already saved.</td></tr>
+  <tr><td>Retry only what can succeed</td><td><code>get_json()</code></td><td>Network errors, <code>429</code> (too many requests: wait <code>Retry-After</code>) and <code>5xx</code> are retried with backoff (1, 2, 4, 8s). <code>404</code> or <code>401</code> would fail the same way every time, so they are not.</td></tr>
+  <tr><td>One bad film can't stop the run</td><td><code>fetch_details()</code> catches <code>httpx.HTTPError</code></td><td>The film is printed as skipped and the run goes on.</td></tr>
+</table></div>
 <div class="box tip"><strong>Verified on Day 2:</strong> upgrade, downgrade and upgrade again all work; Postgres rejected a rating of 11 (<code>CheckViolation</code>) and a second rating for the same user and film (<code>UniqueViolation</code>). The rules live in the database, so even a buggy API can't break them.</div></div></section>
 <section id="3-the-frontend"><h2>3. The frontend</h2><div class="body">
 <p>Vite + React 19 + TypeScript, react-router-dom 7, <code>motion</code> for animation, plain CSS with design tokens (CSS variables in <code>tokens.css</code>). No UI library, so the design is ours. Palette: black #050505, charcoal #111, red #FF3155, gold #FFD000, no purple.</p>
@@ -227,7 +244,8 @@ src/
   <tr><td>Frontend 8</td><td><strong>Login and sign-up UI</strong> (pretend): modal with animated tab switch, password show/hide, strength meter, validation, loading, error and success; guest vs signed-in menu. Becomes a bottom sheet on phones.</td><td><span class="tag done">done</span></td></tr>
   <tr><td>Frontend 9</td><td><strong>Load performance</strong>: Lighthouse showed LCP 3.54s and CLS 0.12. Hero backdrop switched from TMDB <code>original</code> (often 4K, several MB) to <code>w1280</code> with <code>fetchpriority="high"</code>; images given <code>width</code>/<code>height</code> so space is reserved; fonts preloaded. Not re-measured yet.</td><td><span class="tag done">done</span></td></tr>
   <tr><td>Day 2 &ndash; backend foundation</td><td><code>backend/app/</code>: settings from <code>.env</code>, engine and per-request sessions, CORS, <code>/health</code> that queries Postgres. 8 SQLAlchemy models. Alembic replaces <code>schema.sql</code>: the first migration creates every table. Old tables (2 test rows) dropped.</td><td><span class="tag done">done</span></td></tr>
-  <tr><td>Next</td><td>TMDB seed script (httpx) to load about 1,000 films with genres and runtimes. Then Day 3: <code>GET /movies</code>, search and the movie page, and connect the frontend by changing only the <code>api/</code> files.</td><td><span class="tag next">planned</span></td></tr>
+  <tr><td>Day 2 &ndash; TMDB seed</td><td><code>scripts/seed_tmdb.py</code> (httpx): 993 popular films, 19 genres, 2,785 links, runtimes from the details endpoint. Idempotent upserts, retries with backoff, threaded requests. Review fixes on 2026-12-26 (see section 5).</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Next</td><td>Day 3: <code>GET /movies</code>, search and the movie page, and connect the frontend by changing only the <code>api/</code> files.</td><td><span class="tag next">planned</span></td></tr>
 </table></div></div></section>
 <section id="5-problems-we-hit-and-how-we-fixed-them"><h2>5. Problems we hit and how we fixed them</h2><div class="body"><input class="search" id="bugSearch" type="search" placeholder="Search problems (e.g. foreign key, effect, hero)..." /><div class="count" id="bugCount"></div>
 <p>Every bug teaches how the system really works. For each: what it did, why it blocked us, the fix.</p>
@@ -246,6 +264,10 @@ src/
   <tr><td><code>NameError: name '___' is not defined</code></td><td>The skeleton's blanks were left in. To Python, <code>___</code> is a variable name, and nothing with that name exists.</td><td>Replace every blank before running.</td></tr>
   <tr><td><code>Genre</code>: <code>id = Movie.id</code> &rarr; <code>could not assemble any primary key columns</code></td><td>The id tried to <em>borrow</em> the movies table's column, so <code>genres</code> had no primary key of its own. Movie 1 and genre 1 are unrelated. (Earlier attempts also mixed in <code>movie_id</code>/<code>genre_id</code>, which belong to the link table <code>movie_genres</code>.)</td><td><code>id: Mapped[int] = mapped_column(primary_key=True)</code>. To <em>point at</em> another table, use <code>ForeignKey</code> in the link table.</td></tr>
   <tr><td>Fixed the code, same error again</td><td>The edit was made in VS Code but not saved; Python reads the file on disk.</td><td>A &#9679; on the editor tab means unsaved. Ctrl+S, then re-run.</td></tr>
+  <tr><td>TMDB calls failed with <code>WinError 10054</code></td><td>This network sometimes resets TLS connections to TMDB mid-request. Without retries one reset ends the script.</td><td>Retry network errors with exponential backoff (1, 2, 4, 8s).</td></tr>
+  <tr><td>Seed script: one film could still crash the whole run</td><td>Found in review. <code>fetch_details</code> only caught bad HTTP statuses. A reset that outlasted all 5 retries raised <code>TransportError</code>, which <code>pool.map</code> passes on, so the loop died and up to 99 uncommitted films were lost.</td><td>Catch the shared parent <code>httpx.HTTPError</code> and skip that film. Tested with httpx's <code>MockTransport</code> (a fake server).</td></tr>
+  <tr><td>Seed script retried errors that can't get better</td><td>Every 4xx/5xx was retried, so a bad token (<code>401</code>) cost 5 attempts per film; a run of 429s ended in a <code>RuntimeError</code> nothing caught; <code>int(Retry-After)</code> crashes if the header is a date.</td><td>Retry only 429 and 5xx; read <code>Retry-After</code> safely with a default of 2s. Lesson: decide per error whether waiting can fix it.</td></tr>
+  <tr><td>Duplicate check got slower as the list grew</td><td><code>x not in some_list</code> scans the whole list: O(n) per check, O(n&sup2;) overall.</td><td>Also keep a <code>set</code>: O(1) lookups. The list stays for order.</td></tr>
   <tr><td><code>return updated.model_dump</code> in <code>backend/main.py</code></td><td>Missing <code>()</code>: returns the <em>method itself</em>, not the data, so the response is wrong or errors.</td><td>Call it: <code>model_dump()</code>. (Your task; check it is fixed.)</td></tr>
 </table></div>
 
@@ -282,7 +304,7 @@ src/
   <tr><td>Code</td><td>Git + GitHub</td><td>Done. Push often; unpushed work is the only thing a dead laptop destroys.</td></tr>
   <tr><td>Same setup everywhere</td><td>Docker, lockfiles, a README</td><td>Docker comes in the "ship it" phase.</td></tr>
   <tr><td>Table structure</td><td>Versioned migrations (Alembic)</td><td>Done on Day 2: <code>alembic upgrade head</code> builds every table; <code>schema.sql</code> is kept only as history.</td></tr>
-  <tr><td>Data</td><td>Never in git. Seed scripts locally; managed database with automatic backups in production</td><td>TMDB seed script next; managed Postgres at deploy.</td></tr>
+  <tr><td>Data</td><td>Never in git. Seed scripts locally; managed database with automatic backups in production</td><td>Done: <code>scripts/seed_tmdb.py</code> rebuilds the film catalogue on any machine. Managed Postgres at deploy.</td></tr>
   <tr><td>Secrets</td><td>Never in git: <code>.env</code> locally, a secrets manager in production</td><td><code>.env</code> is gitignored. The local dev password must never be used on a deployed database.</td></tr>
   <tr><td>Deploying</td><td>CI runs tests, CD builds an image and deploys</td><td>GitHub Actions in the "ship it" phase.</td></tr>
 </table></div></div></section>
