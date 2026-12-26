@@ -6,5 +6,9 @@ class Settings(BaseSettings):
 
     database_url: str
 
+    # Only the TMDB seed script needs this, so the API can start without it.
+    # Sent as a header (Authorization: Bearer ...), never in a URL.
+    tmdb_read_token: str | None = None
+
 
 settings = Settings()
