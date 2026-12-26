@@ -12,7 +12,7 @@ import {
 } from 'motion/react';
 import type { Movie } from '../../types/movie';
 import { backdropUrl, posterUrl } from '../../api/images';
-import { formatRuntime, pad2, releaseYear } from '../../utils/format';
+import { formatRating, formatRuntime, pad2, releaseYear } from '../../utils/format';
 import { useWatchlist } from '../../context/watchlistContext';
 import { Icon } from '../Icon';
 import { TrailerModal } from '../TrailerModal/TrailerModal';
@@ -148,17 +148,19 @@ export function Hero({ movies }: HeroProps) {
 
               <motion.ul className="hero__meta" variants={riseIn}>
                 <li className="hero__rating">
-                  <Icon name="star" /> {movie.tmdbRating.toFixed(1)} <small>TMDB</small>
+                  <Icon name="star" /> {formatRating(movie.tmdbRating)} <small>TMDB</small>
                 </li>
-                <li>{releaseYear(movie)}</li>
-                <li>{formatRuntime(movie.runtimeMinutes)}</li>
-                <li>{movie.genres.join(' / ')}</li>
+                {releaseYear(movie) && <li>{releaseYear(movie)}</li>}
+                {movie.runtimeMinutes !== null && <li>{formatRuntime(movie.runtimeMinutes)}</li>}
+                {movie.genres.length > 0 && <li>{movie.genres.join(' / ')}</li>}
               </motion.ul>
 
               <motion.div className="hero__actions" variants={riseIn}>
-                <button type="button" className="btn btn--primary" onClick={() => setTrailerMovie(movie)}>
-                  <Icon name="play" /> Play trailer
-                </button>
+                {movie.trailerKey && (
+                  <button type="button" className="btn btn--primary" onClick={() => setTrailerMovie(movie)}>
+                    <Icon name="play" /> Play trailer
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn--ghost"

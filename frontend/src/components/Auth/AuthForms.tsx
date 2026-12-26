@@ -11,6 +11,8 @@ interface FormProps {
 }
 
 const EMAIL = /^\S+@\S+\.\S+$/;
+// Same rule as the server (backend/app/schemas.py), so the form catches it first.
+const USERNAME = /^[A-Za-z0-9_]{3,30}$/;
 
 /* Shared by both forms: the loading spinner / success tick on the submit button. */
 function SubmitButton({ status, children }: { status: Status; children: string }) {
@@ -125,7 +127,7 @@ export function SignupForm({ onSuccess }: FormProps) {
 
   useEffect(() => firstRef.current?.focus(), []);
 
-  const nameError = name.trim().length < 2 ? 'Tell us your name (2+ characters).' : '';
+  const nameError = !USERNAME.test(name.trim()) ? '3–30 letters, numbers or underscores.' : '';
   const emailError = !EMAIL.test(email.trim()) ? 'Enter a valid email address.' : '';
   const passwordError =
     password.length < 8 ? 'Use at least 8 characters.' : !/\d/.test(password) || !/[A-Za-z]/.test(password) ? 'Mix letters and numbers.' : '';
@@ -140,7 +142,7 @@ export function SignupForm({ onSuccess }: FormProps) {
 
     setStatus('loading');
     try {
-      const user = await register(name, email.trim());
+      const user = await register(name, email.trim(), password);
       setStatus('success');
       setTimeout(() => onSuccess(user), 700);
     } catch (error) {
@@ -158,14 +160,14 @@ export function SignupForm({ onSuccess }: FormProps) {
       )}
 
       <div className="auth-field">
-        <label htmlFor={nameId}>Name</label>
+        <label htmlFor={nameId}>Username</label>
         <input
           id={nameId}
           ref={firstRef}
           value={name}
           onChange={(event) => setName(event.target.value)}
           onBlur={() => setTouched((t) => ({ ...t, name: true }))}
-          autoComplete="name"
+          autoComplete="username"
           aria-invalid={touched.name && nameError ? true : undefined}
         />
         {touched.name && nameError && <em role="alert">{nameError}</em>}

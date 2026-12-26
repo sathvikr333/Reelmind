@@ -1,0 +1,117 @@
+"""Talking to TMDB (The Movie Database), shared by the API and the scripts.
+
+Only this module knows TMDB's URLs, auth and retry rules. The API uses it to
+find films we don't have yet (search fallback, details on first view); the
+seed script uses it to bulk-load popular films. See app/catalog.py for how
+TMDB's JSON is saved into our tables.
+"""
+
+import logging
+import time
+
+import httpx
+
+from app.config import settings
+
+TMDB_API = "https://api.themoviedb.org/3"
+log = logging.getLogger("reelmind.tmdb")
+
+
+def retry_after(response: httpx.Response) -> float:
+    """Seconds TMDB asks us to wait. Retry-After may also be an HTTP date
+    instead of a number; then we just wait the default."""
+    try:
+        return max(float(response.headers.get("Retry-After", 2)), 0)
+    except ValueError:
+        return 2
+
+
+class TMDBClient:
+    """A thin wrapper around one httpx.Client (connections are reused).
+
+    `retries` differs by caller: the seed script can wait (5 tries, up to
+    8s apart); an API request has a user waiting, so it gives up quickly and
+    serves what we already have.
+    """
+
+    def __init__(self, token: str, *, retries: int = 5, timeout: float = 20) -> None:
+        self.retries = retries
+        # The token goes in a header, never in the URL (URLs end up in logs).
+        self._http = httpx.Client(
+            base_url=TMDB_API,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=timeout,
+        )
+
+    def close(self) -> None:
+        self._http.close()
+
+    def __enter__(self) -> "TMDBClient":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def get_json(self, path: str, **params) -> dict:
+        """GET with retries. Every failure ends as an httpx.HTTPError
+        (TransportError or HTTPStatusError), so callers catch that one type."""
+        for attempt in range(self.retries):
+            last = attempt == self.retries - 1
+            try:
+                response = self._http.get(path, params=params)
+                response.raise_for_status()  # 4xx/5xx -> HTTPStatusError
+                return response.json()
+            except httpx.HTTPStatusError as error:
+                status = error.response.status_code
+                # Only 429 and 5xx can succeed on a retry. Others (404 = film
+                # removed, 401 = bad token) would fail the same way every time.
+                if last or not (status == 429 or status >= 500):
+                    raise
+                wait = retry_after(error.response) if status == 429 else 2**attempt
+            except httpx.TransportError as error:
+                if last:
+                    raise
+                wait = 2**attempt  # back off: 1s, 2s, 4s, 8s
+                # Say so: silent retries made a slow run impossible to explain.
+                log.warning("retry %s in %ss (%s)", path, wait, type(error).__name__)
+            time.sleep(wait)
+        raise AssertionError("unreachable: the last attempt returns or raises")
+
+    # --- the endpoints we use -------------------------------------------
+
+    def genres(self) -> list[dict]:
+        """[{"id": 28, "name": "Action"}, ...]"""
+        return self.get_json("/genre/movie/list")["genres"]
+
+    def popular(self, page: int) -> list[dict]:
+        """One page (20) of film summaries, most popular first."""
+        return self.get_json("/movie/popular", page=page)["results"]
+
+    def search(self, query: str, page: int = 1) -> list[dict]:
+        """Film summaries matching `query`, best match first (adult excluded)."""
+        return self.get_json("/search/movie", query=query, page=page, include_adult="false")["results"]
+
+    def details(self, tmdb_id: int) -> dict:
+        """One film in full. append_to_response puts credits (cast, director)
+        and videos (trailer) in the same response: still one request."""
+        return self.get_json(f"/movie/{tmdb_id}", append_to_response="credits,videos")
+
+
+# --- the API's shared client ------------------------------------------------
+
+_api_client: TMDBClient | None = None
+
+
+def get_tmdb() -> TMDBClient | None:
+    """FastAPI dependency: the API's TMDB client, or None when no token is
+    configured (then the API simply serves what is in the database).
+
+    Routes receive it through Depends(get_tmdb), so tests can swap in a fake
+    with app.dependency_overrides and never touch the network."""
+    global _api_client
+    if not settings.tmdb_read_token:
+        return None
+    if _api_client is None:
+        # A user is waiting: 2 tries, 5s timeout, then serve what we have.
+        _api_client = TMDBClient(settings.tmdb_read_token, retries=2, timeout=5)
+    return _api_client

@@ -1,0 +1,114 @@
+"""Shared test setup (pytest loads conftest.py automatically).
+
+Tests use their OWN database, reelmind_test, on the same Postgres server, so
+they can never touch the real data. Every test runs inside a transaction that
+is rolled back at the end: each test starts from empty tables, and tests can't
+affect each other.
+"""
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
+
+import app.models  # noqa: F401  (registers every table on Base.metadata)
+from app.config import settings
+from app.database import Base, get_db
+from app.main import app
+from app.routers import movies as movies_router
+from app.tmdb import get_tmdb
+
+TEST_DB = "reelmind_test"
+TEST_URL = make_url(settings.database_url).set(database=TEST_DB)
+# Safety net: never run the drop_all below against the real database.
+assert make_url(settings.database_url).database != TEST_DB
+
+
+@pytest.fixture(scope="session")
+def engine():
+    """Once per test run: make sure reelmind_test exists, rebuild its tables."""
+    # CREATE DATABASE can't run inside a transaction, hence AUTOCOMMIT, and it
+    # must be sent while connected to another database ("postgres").
+    admin = create_engine(TEST_URL.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        if not conn.scalar(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": TEST_DB}):
+            conn.execute(text(f'CREATE DATABASE "{TEST_DB}"'))
+    admin.dispose()
+
+    engine = create_engine(TEST_URL)
+    with engine.begin() as conn:
+        # The trigram index on movies.title needs this extension.
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+    # Built from the models (fast). Migrations are checked separately with
+    # `alembic upgrade head` / `alembic check`.
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def db(engine):
+    """A session inside a transaction that is always rolled back."""
+    connection = engine.connect()
+    transaction = connection.begin()
+    # create_savepoint: if code under test calls commit(), it only commits a
+    # savepoint INSIDE our transaction, so the rollback still undoes it.
+    session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    yield session
+    session.close()
+    transaction.rollback()
+    connection.close()
+
+
+class FakeTMDB:
+    """Stands in for app.tmdb.TMDBClient: no network, answers from dicts.
+
+    search_results: {query: [summary, ...]}; details_by_id: {tmdb_id: details}.
+    `calls` records every request, so tests can check what was asked."""
+
+    def __init__(self, search_results=None, details_by_id=None, fail=False):
+        self.search_results = search_results or {}
+        self.details_by_id = details_by_id or {}
+        self.fail = fail
+        self.calls: list[tuple] = []
+
+    def _maybe_fail(self):
+        if self.fail:
+            raise httpx.ConnectError("TMDB is down (fake)")
+
+    def search(self, query, page=1):
+        self.calls.append(("search", query))
+        self._maybe_fail()
+        return self.search_results.get(query, [])
+
+    def details(self, tmdb_id):
+        self.calls.append(("details", tmdb_id))
+        self._maybe_fail()
+        if tmdb_id not in self.details_by_id:
+            response = httpx.Response(404, request=httpx.Request("GET", f"https://tmdb/movie/{tmdb_id}"))
+            raise httpx.HTTPStatusError("404", request=response.request, response=response)
+        return self.details_by_id[tmdb_id]
+
+
+@pytest.fixture
+def tmdb():
+    """Default: NO TMDB at all (None), exactly like an API without a token.
+    Tests that need TMDB override this fixture's value with a FakeTMDB."""
+    return None
+
+
+@pytest.fixture
+def client(db, tmdb):
+    """An HTTP client for the app, whose routes use the test session and the
+    test's TMDB (None or a fake): tests never call the real TMDB.
+
+    dependency_overrides swaps a dependency for every route: this is why
+    routes ask for the session and TMDB client with Depends()."""
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_tmdb] = lambda: tmdb
+    movies_router._searched_recently.clear()  # each test starts uncached
+    yield TestClient(app)
+    app.dependency_overrides.clear()

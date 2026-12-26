@@ -101,7 +101,7 @@
                         data comes from     to Postgres)
 </pre>
 
-<div class="box"><strong>Where is the data today?</strong> The frontend still reads 14 mock films from <code>src/data/mockMovies.ts</code> and saves the watchlist in the browser's <code>localStorage</code>. Since Day 2 the backend (<code>backend/app/</code>) <em>does</em> talk to PostgreSQL: <code>/health</code> runs a real query, and the 8 tables are created by an Alembic migration. The TMDB seed script (<code>backend/scripts/seed_tmdb.py</code>) has filled them with 993 popular films, 19 genres and 2,785 film&ndash;genre links; user tables are still empty. The frontend connects to the backend on roadmap Day 3. Only the migrations are in git; the rows never are.</div></div></section>
+<div class="box"><strong>Where is the data today?</strong> Since Day 3 every film on the site comes from the API (home rows, hero, search, filters, film pages, "More like this", the watchlist page). Search covers <em>every</em> film on TMDB (see "Search across every film"). Since Day 4 accounts are real and a signed-in user's watchlist lives in the database. Still mock or browser-only: reviews, likes and the Analytics numbers (Day 5). Since Day 2 the backend (<code>backend/app/</code>) <em>does</em> talk to PostgreSQL: <code>/health</code> runs a real query, and the 8 tables are created by an Alembic migration. The TMDB seed script (<code>backend/scripts/seed_tmdb.py</code>) has filled them with 1,091 films, 19 genres and about 3,050 film&ndash;genre links; user tables are still empty. Since Day 3 the API serves them: <code>GET /movies</code> (sort, filters, search, pages), <code>GET /movies/{id}</code> and <code>GET /genres</code>. The frontend connects to the backend on roadmap Day 3. Only the migrations are in git; the rows never are.</div></div></section>
 <section id="2-the-database"><h2>2. The database</h2><div class="body">
 <p>PostgreSQL 17 runs as a Windows service. Its files live in its own data directory on disk, not in the project folder. Eight tables:</p>
 <div class="tablewrap"><table>
@@ -179,7 +179,106 @@ FastAPI route ──► get_db() ──► Session ──► Engine ──► ps
   <tr><td>Retry only what can succeed</td><td><code>get_json()</code></td><td>Network errors, <code>429</code> (too many requests: wait <code>Retry-After</code>) and <code>5xx</code> are retried with backoff (1, 2, 4, 8s). <code>404</code> or <code>401</code> would fail the same way every time, so they are not.</td></tr>
   <tr><td>One bad film can't stop the run</td><td><code>fetch_details()</code> catches <code>httpx.HTTPError</code></td><td>The film is printed as skipped and the run goes on.</td></tr>
 </table></div>
-<div class="box tip"><strong>Verified on Day 2:</strong> upgrade, downgrade and upgrade again all work; Postgres rejected a rating of 11 (<code>CheckViolation</code>) and a second rating for the same user and film (<code>UniqueViolation</code>). The rules live in the database, so even a buggy API can't break them.</div></div></section>
+<div class="box tip"><strong>Verified on Day 2:</strong> upgrade, downgrade and upgrade again all work; Postgres rejected a rating of 11 (<code>CheckViolation</code>) and a second rating for the same user and film (<code>UniqueViolation</code>). The rules live in the database, so even a buggy API can't break them.</div>
+<h3>Day 3: the movie API (<code>app/schemas.py</code>, <code>app/routers/movies.py</code>)</h3>
+<div class="tablewrap"><table>
+  <tr><th>Endpoint</th><th>Does</th><th>Example</th></tr>
+  <tr><td><code>GET /movies</code></td><td>A page of films with <code>items</code>, <code>total</code>, <code>limit</code>, <code>offset</code>. Optional <code>sort</code> (<code>popular</code>, <code>top_rated</code>, <code>newest</code>, <code>upcoming</code>), <code>q</code> (search in title, director and cast), <code>genre</code>, <code>year_from</code>, <code>year_to</code>, <code>min_rating</code>.</td><td><code>/movies?q=dune&amp;genre=Drama&amp;sort=top_rated&amp;limit=20&amp;offset=20</code></td></tr>
+  <tr><td><code>GET /movies/{id}</code></td><td>One film by <em>our</em> id, with its genre names. 404 if missing.</td><td><code>/movies/2</code></td></tr>
+  <tr><td><code>GET /movies/{id}/similar</code></td><td>Films sharing the most genres with this one, then the most popular. A self-join of <code>movie_genres</code> with <code>GROUP BY</code> + <code>COUNT</code>.</td><td><code>/movies/21/similar</code></td></tr>
+  <tr><td><code>GET /genres</code></td><td>Every genre name, A to Z, for the filter menu.</td><td><code>/genres</code></td></tr>
+</table></div>
+<div class="tablewrap"><table>
+  <tr><th>Idea</th><th>Where</th><th>Why</th></tr>
+  <tr><td>Schema &ne; model</td><td><code>MovieOut</code> in <code>schemas.py</code>, <code>response_model=</code> on the route</td><td>The model describes the table; the schema is the JSON the API promises. Columns can't leak by accident (later: <code>password_hash</code>). <code>from_attributes=True</code> lets Pydantic read an ORM object.</td></tr>
+  <tr><td>Router</td><td><code>APIRouter</code>, plugged in with <code>app.include_router()</code></td><td>Each area (movies, later auth, reviews) gets its own file; <code>main.py</code> stays small.</td></tr>
+  <tr><td>Pagination</td><td><code>limit</code> (1&ndash;100) and <code>offset</code></td><td>A cap on <code>limit</code> stops <code>?limit=1000000</code> loading the table. <code>total</code> is its own <code>COUNT</code> query with the same filters: <code>len(rows)</code> is only this page.</td></tr>
+  <tr><td>Sort whitelist</td><td><code>SORTS</code> dict + <code>Literal[...]</code></td><td>The user picks a name, we pick the column: user text never reaches <code>ORDER BY</code> (no SQL injection). Anything else gets a 422 before our code runs.</td></tr>
+  <tr><td>Stable order</td><td><code>order_by(SORTS[sort], Movie.id)</code>, <code>.nulls_last()</code></td><td>Ties (same rating) come back in any order, so a film could appear on two pages; <code>id</code> breaks the tie. Postgres puts NULLs <em>first</em> in a descending sort.</td></tr>
+  <tr><td>Optional filters</td><td><code>apply_filters()</code> adds one <code>.where()</code> per filter sent</td><td>The query is built step by step from objects, never by gluing strings.</td></tr>
+  <tr><td><code>EXISTS</code> for genre</td><td>genre filter</td><td>A <code>JOIN</code> would repeat a film once per matching link and inflate <code>total</code>; <code>EXISTS</code> only asks "is there at least one?".</td></tr>
+  <tr><td>Escaping <code>LIKE</code></td><td><code>escape_like()</code></td><td>In <code>ILIKE</code>, <code>%</code> and <code>_</code> are wildcards. Unescaped, searching "%" matches every film.</td></tr>
+  <tr><td>Avoiding N+1</td><td><code>Movie.genres</code> relationship with <code>lazy="selectin"</code></td><td>Loading genres film by film would be 1 + N queries. <code>selectin</code> loads them for the whole page in one: a page of 100 films takes 3 queries in total (measured).</td></tr>
+  <tr><td>Honest "top rated"</td><td><code>MIN_VOTES_TOP_RATED = 200</code></td><td>Before this, a 10.0 from 2 votes was #1. Bigger sites use a weighted (Bayesian) rating.</td></tr>
+</table></div>
+
+<h4>Migration 2: <code>release_date</code> and <code>vote_count</code></h4>
+<p>Added to <code>models.py</code>, then <code>alembic revision --autogenerate</code>. Reading the file showed autogenerate had <strong>missed the new <code>CHECK (vote_count &gt;= 0)</code></strong> (it never detects CHECK constraints), so it was added by hand with <code>op.create_check_constraint</code>. Tested upgrade &rarr; downgrade &rarr; upgrade, and <code>alembic check</code> confirms models and database match. The seed now stores the full date, the vote count, and <code>NULL</code> instead of <code>0.0</code> when nobody has voted.</p>
+
+
+<h4>Migration 3: <code>tagline</code>, <code>director</code>, <code>top_cast</code>, <code>trailer_key</code></h4>
+<p>The frontend's <code>Movie</code> type needed these and the database didn't have them. TMDB returns them in the details call we already make when asked with <code>append_to_response=credits,videos</code>: no extra requests. <code>top_cast</code> is a Postgres <code>ARRAY</code> of names (simple; a <code>people</code> table would be needed for "every film with this actor"). It is <code>NOT NULL</code> with <code>server_default='{}'</code>, which is what lets a NOT NULL column be added to a table that already has rows.</p>
+
+<h3>Day 3: the frontend talks to the API</h3>
+<pre>
+Component ──► src/api/movies.ts ──► src/api/client.ts ──fetch──► FastAPI :8000 ──► Postgres
+(unchanged)   toMovie(): snake_case   apiGet(): URL, query        (CORS allows
+              JSON -> camelCase Movie  params, response.ok check    localhost:5173)
+</pre>
+<ul>
+  <li><strong>The api/ seam paid off.</strong> Pages and components kept calling <code>getPopular()</code>, <code>getMovie(id)</code> and friends; only the bodies of <code>api/movies.ts</code> changed. The one interface change was <code>searchMovies</code>, which now returns <code>{ movies, total }</code> so the page can say "13 films" from the server's count.</li>
+  <li><strong><code>fetch()</code> does not fail on 404 or 500.</strong> It only rejects when there is no response at all (server down, CORS refused). <code>apiGet</code> checks <code>response.ok</code> and throws an <code>ApiError</code> with the status, so <code>getMovie</code> can turn 404 into "no such film" and let other errors show the error state.</li>
+  <li><strong>Types now admit missing data.</strong> <code>runtimeMinutes</code>, <code>tmdbRating</code>, images, <code>releaseDate</code>, <code>director</code> and <code>trailerKey</code> became <code>| null</code>, and the TypeScript compiler listed all 20 places that had to cope. Missing parts are left out (no "0m", a dash instead of a 0.0 rating); <strong>Play trailer</strong> only appears when there is a trailer; the hero only features films with a backdrop and a trailer.</li>
+  <li><strong>Config:</strong> <code>VITE_API_URL</code> (default <code>http://localhost:8000</code>; see <code>frontend/.env.example</code>). Vite only exposes <code>VITE_*</code> variables, and they end up in the public bundle: never a secret.</li>
+  <li><strong>Verified</strong> in Edge with Playwright at 1440, 768 and 375 px: real films on home, search for "nolan" (13 films), genre + decade + rating filters, the Inception page (director, date, runtime, 8 cast, trailer plays), similar films, and "No such film" for a missing id. No horizontal overflow, and no errors except the deliberate 404s.</li>
+</ul>
+<div class="box"><strong>Known limits:</strong> "Trending" is TMDB's popular list (we don't store weekly trends); "More like this" ranks by shared genres only, so a 3-genre film's matches are often just popular films with the same three genres; the watchlist page makes one request per saved film until the watchlist is in the database; old watchlist ids in <code>localStorage</code> pointed at mock films and may now open different real films.</div>
+
+<h3>Search across every film on TMDB</h3>
+<p>Seeding is only a head start (about 1,000 popular films). Like Letterboxd, the site keeps <strong>its own copy</strong> of the catalogue and fills it in as people use it:</p>
+<ol>
+  <li><strong>Search fallback.</strong> <code>GET /movies?q=...</code> first sends a query we haven't seen in 24 hours to TMDB's <code>/search/movie</code>, saves the results as <em>summaries</em> (<code>catalog.save_summaries</code>), then runs our own SQL search, which now includes them. The next person searching the same thing never touches TMDB. Searching "tokyo story", "primer", "stalker" and "paprika" grew the table from 1,091 to 1,164 films.</li>
+  <li><strong>Details on first view.</strong> A summary has no cast, runtime or trailer. <code>details_fetched_at IS NULL</code> marks it; the first <code>GET /movies/{id}</code> fetches the full details once (0.66 s for Primer), later views are pure database (0.00 s).</li>
+  <li><strong>Trigram index.</strong> <code>ILIKE '%dune%'</code> can't use a normal index (leading wildcard), so it reads every row. The <code>pg_trgm</code> extension and a GIN index on <code>title</code> fix that; <code>EXPLAIN</code> shows a <em>Bitmap Index Scan</em>.</li>
+  <li><strong>Graceful degradation.</strong> If TMDB is slow or down (2 tries, 5 s timeout for API calls), the user still gets our own results.</li>
+</ol>
+<div class="tablewrap"><table>
+  <tr><th>File</th><th>Job</th></tr>
+  <tr><td><code>app/tmdb.py</code></td><td><code>TMDBClient</code> (token in a header, retries, <code>search</code>, <code>details</code>, <code>popular</code>, <code>genres</code>) and the <code>get_tmdb</code> dependency (None when no token).</td></tr>
+  <tr><td><code>app/catalog.py</code></td><td>Saving TMDB JSON: <code>save_summaries</code> (never overwrites detail-only columns), <code>save_details</code>, <code>sync_genres</code> (genres now store TMDB's id, because search results only give genre <em>ids</em>).</td></tr>
+  <tr><td><code>scripts/seed_tmdb.py</code></td><td>Now a thin user of the two modules above.</td></tr>
+  <tr><td>Migration 4</td><td><code>CREATE EXTENSION pg_trgm</code>, the GIN index, <code>genres.tmdb_id</code>, <code>movies.details_fetched_at</code> (filled for existing rows by a data migration).</td></tr>
+  <tr><td><code>PosterFallback</code> (frontend)</td><td>Many obscure films have no poster: a title card (display font, year, red rule) instead of an empty box.</td></tr>
+</table></div>
+<p>Tests replace TMDB with <code>FakeTMDB</code> through <code>app.dependency_overrides[get_tmdb]</code>: offline, fast, and able to simulate "TMDB is down". By default tests get <em>no</em> TMDB, so a test can never call the real one by accident.</p>
+
+<h3>Day 4: real accounts and a saved watchlist</h3>
+<pre>
+Sign up / log in ──► POST /auth/register | /auth/login
+                     body:   { access_token (JWT, 15 min), user }
+                     cookie: rm_refresh (random, 30 days, httpOnly, SameSite=Lax, path=/auth)
+
+API call ──► Authorization: Bearer &lt;access token&gt; ──► get_current_user() ──► route
+401?     ──► POST /auth/refresh (cookie sent automatically) ──► new access token + NEW cookie ──► retry once
+Reload   ──► memory is empty ──► POST /auth/refresh ──► signed in again
+Log out  ──► POST /auth/logout ──► refresh token revoked, cookie deleted
+</pre>
+<div class="tablewrap"><table>
+  <tr><th>Decision</th><th>Why</th></tr>
+  <tr><td><strong>Argon2id</strong> password hashes (<code>argon2-cffi</code>)</td><td>Slow and memory-hard, so guessing stolen hashes is expensive; salted, so equal passwords get different hashes. Fast hashes (SHA-256) are wrong for passwords. Hashes are upgraded on login if the settings get stronger.</td></tr>
+  <tr><td>Same answer for "no such email" and "wrong password"</td><td>Both get 401 "Incorrect email or password." and both run a full hash check (a dummy hash when the user doesn't exist), so neither the message nor the timing reveals which emails have accounts.</td></tr>
+  <tr><td>Short <strong>JWT access token</strong> (PyJWT, HS256)</td><td>Checked without a database lookup. Can't be revoked, so it lives 15 minutes. <code>algorithms=["HS256"]</code> is pinned so a token can't pick "none".</td></tr>
+  <tr><td><strong>Refresh token in an httpOnly cookie</strong></td><td>JavaScript can't read it, so an injected script can't steal it. <code>path=/auth</code> means it is only sent to auth endpoints; <code>SameSite=Lax</code> blocks it on cross-site POSTs (CSRF); <code>Secure</code> in production.</td></tr>
+  <tr><td>Access token in <strong>memory</strong>, not localStorage</td><td>Nothing for a script to read later, gone when the tab closes. A reload costs one refresh call.</td></tr>
+  <tr><td>Only a <strong>SHA-256 hash</strong> of each refresh token is stored</td><td>A database leak doesn't leak usable sessions. A fast hash is fine here because the token is 384 random bits (nothing to brute-force).</td></tr>
+  <tr><td><strong>Rotation + reuse detection</strong></td><td>Each refresh revokes the old token and issues a new one. If a revoked token comes back later, someone has a copy: every session of that user is revoked. A 30 s grace window stops two tabs refreshing at once from looking like theft; the frontend also shares one in-flight refresh.</td></tr>
+  <tr><td><code>JWT_SECRET</code> in <code>.env</code>, no default</td><td>Generated with <code>secrets.token_urlsafe(64)</code>. A missing secret stops the app instead of silently using a weak one.</td></tr>
+  <tr><td>Watchlist: <code>PUT</code>/<code>DELETE /me/watchlist/{movie_id}</code></td><td>Idempotent: a double click or a retry can't duplicate or fail. Every query filters on the caller's <code>user_id</code>, so another user's list is unreachable.</td></tr>
+  <tr><td>Usernames compared ignoring case; emails lowercased</td><td>"Alice" can't impersonate "alice"; Alice@Example.com and alice@example.com are one account. A race between two sign-ups is caught by the UNIQUE constraint (<code>IntegrityError</code> &rarr; 409).</td></tr>
+</table></div>
+<p><strong>Frontend:</strong> <code>api/client.ts</code> holds the access token, sends <code>credentials: 'include'</code> (needed for cookies across ports) and retries once after a refresh; <code>api/auth.ts</code> replaces the pretend login; <code>AuthProvider</code> restores the session on load (skipped for guests via a harmless "has signed in here" hint, so guests don't trigger a 401); <code>WatchlistProvider</code> keeps the guest list in the browser and the account list in the database, merges the guest list into the account on sign-in, and updates optimistically (undone if the server refuses). The backend's CORS now has <code>allow_credentials=True</code> with an explicit origin.</p>
+<p><strong>Verified:</strong> 54 pytest tests (22 new: register, duplicates, 422s, login, expired/forged/unsigned tokens, rotation, reuse detection, two-tab race, logout, watchlist isolation); breaking the reuse check or the user filter makes exactly the matching test fail. In Edge at 1440 and 375 px: guest save &rarr; sign up (film merged) &rarr; reload (still signed in, no token in localStorage, cookie httpOnly and invisible to JS) &rarr; add &rarr; sign out (empty) &rarr; wrong password message &rarr; log in (list back) &rarr; duplicate-email message.</p>
+<div class="box"><strong>Not done yet (honest list):</strong> rate limiting on login (brute force), email verification and password reset, "log out of all devices" UI, reviews/ratings/likes in the database (Day 5).</div>
+
+<h4>Tests (<code>backend/tests/</code>, run <code>python -m pytest</code> from <code>backend/</code>)</h4>
+<ul>
+  <li><strong>A separate database</strong>, <code>reelmind_test</code>, created automatically; tables built from the models. The real data is never touched (checked: still 1,090 films after the run).</li>
+  <li><strong>Rollback per test</strong>: each test runs inside a transaction that is undone at the end, so every test starts empty and order doesn't matter.</li>
+  <li><strong><code>app.dependency_overrides[get_db]</code></strong> swaps the session for every route. This is the payoff of <code>Depends(get_db)</code>.</li>
+  <li><strong>A factory</strong>, <code>add_movie(db, ...)</code>, so each test creates exactly the rows it checks.</li>
+  <li>54 tests in total (movie tests below, plus TMDB-fallback, auth and watchlist tests). Movie tests: paging, every sort, search across director and cast, similar films, 6 kinds of bad input (422), search, escaping, genre, years, rating, details, 404, genres. <strong>Tested the tests</strong>: removing the escaping or the vote minimum makes exactly the matching tests fail.</li>
+</ul>
+</div></section>
 <section id="3-the-frontend"><h2>3. The frontend</h2><div class="body">
 <p>Vite + React 19 + TypeScript, react-router-dom 7, <code>motion</code> for animation, plain CSS with design tokens (CSS variables in <code>tokens.css</code>). No UI library, so the design is ours. Palette: black #050505, charcoal #111, red #FF3155, gold #FFD000, no purple.</p>
 
@@ -245,7 +344,11 @@ src/
   <tr><td>Frontend 9</td><td><strong>Load performance</strong>: Lighthouse showed LCP 3.54s and CLS 0.12. Hero backdrop switched from TMDB <code>original</code> (often 4K, several MB) to <code>w1280</code> with <code>fetchpriority="high"</code>; images given <code>width</code>/<code>height</code> so space is reserved; fonts preloaded. Not re-measured yet.</td><td><span class="tag done">done</span></td></tr>
   <tr><td>Day 2 &ndash; backend foundation</td><td><code>backend/app/</code>: settings from <code>.env</code>, engine and per-request sessions, CORS, <code>/health</code> that queries Postgres. 8 SQLAlchemy models. Alembic replaces <code>schema.sql</code>: the first migration creates every table. Old tables (2 test rows) dropped.</td><td><span class="tag done">done</span></td></tr>
   <tr><td>Day 2 &ndash; TMDB seed</td><td><code>scripts/seed_tmdb.py</code> (httpx): 993 popular films, 19 genres, 2,785 links, runtimes from the details endpoint. Idempotent upserts, retries with backoff, threaded requests. Review fixes on 2026-12-26 (see section 5).</td><td><span class="tag done">done</span></td></tr>
-  <tr><td>Next</td><td>Day 3: <code>GET /movies</code>, search and the movie page, and connect the frontend by changing only the <code>api/</code> files.</td><td><span class="tag next">planned</span></td></tr>
+  <tr><td>Day 3 &ndash; movie API</td><td>Migration 2 (<code>release_date</code>, <code>vote_count</code>) and a re-seed that also refreshes older films. <code>GET /movies</code> with sort, filters, search and pages; <code>GET /movies/{id}</code> with genres; <code>/similar</code>; <code>GET /genres</code>. pytest with a test database: 24 tests.</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Day 3 &ndash; frontend connected</td><td>Migration 3 (tagline, director, cast, trailer). <code>src/api/client.ts</code> + <code>movies.ts</code> now call FastAPI; types allow missing data; checked in a real browser at 3 widths. <strong>The site shows real films.</strong></td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Search across every film</td><td>Migration 4 (pg_trgm index, <code>details_fetched_at</code>, genre TMDB ids). TMDB search fallback with a 24 h cache, details on first view, shared <code>app/tmdb.py</code> + <code>app/catalog.py</code>, <code>FakeTMDB</code> tests, poster placeholder.</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Day 4 &ndash; accounts and watchlist</td><td>Migration 5 (<code>refresh_tokens</code>). Register, login, refresh with rotation and reuse detection, logout, <code>/users/me</code>; <code>/me/watchlist</code>. Frontend login is real; watchlist saved per account. 54 tests; full flow checked in a browser.</td><td><span class="tag done">done</span></td></tr>
+  <tr><td>Next</td><td>Day 5 (see <code>docs/ROADMAP.md</code>): reviews, ratings, likes and the diary in the database, then real Analytics. Also: login rate limiting.</td><td><span class="tag next">planned</span></td></tr>
 </table></div></div></section>
 <section id="5-problems-we-hit-and-how-we-fixed-them"><h2>5. Problems we hit and how we fixed them</h2><div class="body"><input class="search" id="bugSearch" type="search" placeholder="Search problems (e.g. foreign key, effect, hero)..." /><div class="count" id="bugCount"></div>
 <p>Every bug teaches how the system really works. For each: what it did, why it blocked us, the fix.</p>
@@ -268,6 +371,20 @@ src/
   <tr><td>Seed script: one film could still crash the whole run</td><td>Found in review. <code>fetch_details</code> only caught bad HTTP statuses. A reset that outlasted all 5 retries raised <code>TransportError</code>, which <code>pool.map</code> passes on, so the loop died and up to 99 uncommitted films were lost.</td><td>Catch the shared parent <code>httpx.HTTPError</code> and skip that film. Tested with httpx's <code>MockTransport</code> (a fake server).</td></tr>
   <tr><td>Seed script retried errors that can't get better</td><td>Every 4xx/5xx was retried, so a bad token (<code>401</code>) cost 5 attempts per film; a run of 429s ended in a <code>RuntimeError</code> nothing caught; <code>int(Retry-After)</code> crashes if the header is a date.</td><td>Retry only 429 and 5xx; read <code>Retry-After</code> safely with a default of 2s. Lesson: decide per error whether waiting can fix it.</td></tr>
   <tr><td>Duplicate check got slower as the list grew</td><td><code>x not in some_list</code> scans the whole list: O(n) per check, O(n&sup2;) overall.</td><td>Also keep a <code>set</code>: O(1) lookups. The list stays for order.</td></tr>
+  <tr><td>"Top rated" opened with films nobody knows</td><td>"UFBrothers" was #1 with 10.0, from a handful of votes. We had not stored <code>vote_count</code>, so we couldn't tell.</td><td>Migration adding <code>vote_count</code>; <code>top_rated</code> needs 200+ votes. Lesson: look at real data, not just whether the endpoint returns 200.</td></tr>
+  <tr><td>Films with no votes ranked as the worst</td><td>TMDB reports <code>0.0</code> when nobody has voted; stored as a number, it is "rated zero".</td><td>Store <code>NULL</code> (unknown), like runtime 0. NULL sorts last.</td></tr>
+  <tr><td>"Newest" opened with films from 2027</td><td>Only the year was stored, so we couldn't tell released from unreleased, or order films within a year.</td><td>Store <code>release_date</code>; <code>newest</code> keeps released films, <code>upcoming</code> the rest.</td></tr>
+  <tr><td>Autogenerate missed a CHECK constraint</td><td>The migration would have added <code>vote_count</code> without its rule, so the database and the models would disagree.</td><td>Read every generated migration; add <code>op.create_check_constraint</code> by hand.</td></tr>
+  <tr><td>122 films kept empty new columns after the re-seed</td><td>TMDB's popular list had changed, so films from the first run were never fetched again.</td><td>Each seed run now also refreshes every film already in the database.</td></tr>
+  <tr><td>The third seed run took an hour instead of 40 seconds</td><td>Each film's response grew from about 1 KB to about 100 KB (credits). Single requests were fast afterwards, so the likely cause was the network's TLS resets, each costing 1&ndash;8 s of backoff. The retries were silent, so the run couldn't explain itself.</td><td>Retries now print a line. Lesson: anything that waits should say so.</td></tr>
+  <tr><td>Frontend crashed on films with missing data (caught by the compiler)</td><td>The mock data always had a runtime, rating and trailer; real data doesn't. <code>null.toFixed(1)</code> would crash a card.</td><td>Make the type honest (<code>number | null</code>) and let <code>tsc</code> list every use. Types are only useful if they tell the truth.</td></tr>
+  <tr><td>Second Vite server failed: port 5173 in use</td><td>A dev server was already running. <code>--strictPort</code> refuses to pick another port, so CORS (which only allows 5173) can't silently break.</td><td>Use the running one; it reloads changed files by itself.</td></tr>
+  <tr><td>Autogenerate wrote a migration that could not be undone</td><td>Migration 4's new UNIQUE constraint had no name (<code>None</code>), so <code>downgrade()</code> would crash; it also left out <code>CREATE EXTENSION pg_trgm</code>, so the index would fail to build.</td><td>Named the constraint, added the extension, plus a data migration. Read every generated file.</td></tr>
+  <tr><td>Backend kept serving old code; <code>/auth/refresh</code> was 404</td><td><code>uvicorn --reload</code> missed the new files on Windows, so the browser test hit a server without the auth routes.</td><td>Restart uvicorn after adding files; check <code>/docs</code> (or <code>/openapi.json</code>) lists the new routes.</td></tr>
+  <tr><td>Sign-up button unreachable on a 1280&times;720 screen</td><td>The dialog overlay was a centred grid with no overflow: the "Create account" button sat at 797 px in a 720 px window and nothing scrolled. Existed since the UI was built; found by the Day 4 browser test.</td><td>Overlay scrolls (<code>overflow-y: auto</code>) and the panel centres with <code>margin: auto</code> (centred when it fits, top-aligned when it doesn't). Checked at 5 window sizes; the trailer dialog stays centred.</td></tr>
+  <tr><td>Every guest page load logged a 401</td><td>The app asked "am I still signed in?" even for people who never logged in.</td><td>A non-secret "has signed in on this browser" hint; guests skip the call.</td></tr>
+  <tr><td>Lint: <code>setState</code> called inside an effect (watchlist)</td><td>Resetting the list on sign-out inside an effect causes an extra render.</td><td>Keep a guest list and an account list and <em>derive</em> which one shows from who is signed in: signing out needs no state change.</td></tr>
+  <tr><td><code>/movies/1</code> gave 404</td><td>Not a bug: ids come from a sequence and earlier test runs used 1. Ids are not positions.</td><td>Use a real id (<code>/movies</code> lists them).</td></tr>
   <tr><td><code>return updated.model_dump</code> in <code>backend/main.py</code></td><td>Missing <code>()</code>: returns the <em>method itself</em>, not the data, so the response is wrong or errors.</td><td>Call it: <code>model_dump()</code>. (Your task; check it is fixed.)</td></tr>
 </table></div>
 
@@ -296,6 +413,8 @@ src/
 <h3>Setup warnings that are not problems</h3>
 <ul>
   <li><strong>"LF will be replaced by CRLF"</strong>: Git converting line endings on Windows. Harmless.</li>
+  <li><strong><code>StarletteDeprecationWarning</code> ... install <code>httpx2</code></strong> when pytest runs: a library notice about TestClient's HTTP library, not our code. Tests still run.</li>
+  <li><strong>Pylance: "Import sqlalchemy could not be resolved"</strong>: VS Code is using a different Python. Pick <code>backend\.venv</code> via "Python: Select Interpreter".</li>
   <li><strong>"This repository moved"</strong> after a push: GitHub renamed <code>ReelMind</code> to <code>Reelmind</code> and redirects. Update with <code>git remote set-url</code>.</li>
 </ul></div></section>
 <section id="6-how-real-teams-protect-code-and-data"><h2>6. How real teams protect code and data</h2><div class="body">
@@ -314,7 +433,7 @@ src/
   <tr><th>Layer</th><th>Learn</th><th>When it appears</th></tr>
   <tr><td>Foundations</td><td>Git and GitHub, terminal basics, HTTP and REST (methods, status codes, JSON), how the web works</td><td>Now</td></tr>
   <tr><td>Database</td><td>SQL (joins, aggregates, indexes, transactions), PostgreSQL, normalisation</td><td>Now (Day 1)</td></tr>
-  <tr><td>Backend core</td><td>Python (types, async), FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, pytest</td><td>Roadmap Days 2&ndash;5</td></tr>
+  <tr><td>Backend core</td><td>Python (types, async), FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, pytest</td><td>Roadmap Days 2&ndash;5 (pytest started Day 3)</td></tr>
   <tr><td>Security</td><td>Password hashing (Argon2), JWT + refresh tokens, CORS, input validation, SQL injection</td><td>Auth day</td></tr>
   <tr><td>Frontend</td><td>HTML/CSS (flexbox, grid, custom properties), TypeScript, React hooks, React Router, animation with Motion</td><td>Ongoing</td></tr>
   <tr><td>Shipping</td><td>Docker and compose, GitHub Actions (CI/CD), Linux basics, AWS (EC2 or ECS, RDS, S3, IAM), HTTPS, environment variables</td><td>Phase 2</td></tr>

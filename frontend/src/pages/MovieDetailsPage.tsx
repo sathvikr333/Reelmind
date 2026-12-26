@@ -6,6 +6,7 @@ import { getMovie, getSimilarMovies } from '../api/movies';
 import { ComingSoon } from '../components/ComingSoon/ComingSoon';
 import { Icon } from '../components/Icon';
 import { MovieRow } from '../components/MovieRow/MovieRow';
+import { PosterFallback } from '../components/PosterFallback/PosterFallback';
 import { ReactionButtons } from '../components/Reviews/ReactionButtons';
 import { Reviews } from '../components/Reviews/Reviews';
 import { SiteFooter } from '../components/SiteFooter/SiteFooter';
@@ -13,7 +14,7 @@ import { Tilt } from '../components/Tilt/Tilt';
 import { TrailerModal } from '../components/TrailerModal/TrailerModal';
 import { useWatchlist } from '../context/watchlistContext';
 import { useAsync } from '../hooks/useAsync';
-import { formatRuntime, releaseYear } from '../utils/format';
+import { formatRating, formatRuntime, releaseYear } from '../utils/format';
 import './MovieDetailsPage.css';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -85,7 +86,11 @@ export function MovieDetailsPage() {
                 transition={{ duration: 1, ease: EASE, delay: 0.1 }}
               >
                 <span className="details__poster-glow" aria-hidden="true" />
-                <img src={posterUrl(film.posterPath, 'w500')} alt={`${film.title} poster`} />
+                {film.posterPath ? (
+                  <img src={posterUrl(film.posterPath, 'w500')} alt={`${film.title} poster`} />
+                ) : (
+                  <PosterFallback title={film.title} year={releaseYear(film)} />
+                )}
               </motion.div>
             </Tilt>
 
@@ -110,16 +115,18 @@ export function MovieDetailsPage() {
               <motion.ul className="details__meta" variants={rise}>
                 <li className="details__rating">
                   <Icon name="star" />
-                  {film.tmdbRating.toFixed(1)} <small>TMDB</small>
+                  {formatRating(film.tmdbRating)} <small>TMDB</small>
                 </li>
-                <li>{releaseYear(film)}</li>
-                <li>{formatRuntime(film.runtimeMinutes)}</li>
+                {releaseYear(film) && <li>{releaseYear(film)}</li>}
+                {film.runtimeMinutes !== null && <li>{formatRuntime(film.runtimeMinutes)}</li>}
               </motion.ul>
 
               <motion.div className="details__actions" variants={rise}>
-                <button type="button" className="btn btn--primary" onClick={() => setTrailerOpen(true)}>
-                  <Icon name="play" /> Watch trailer
-                </button>
+                {film.trailerKey && (
+                  <button type="button" className="btn btn--primary" onClick={() => setTrailerOpen(true)}>
+                    <Icon name="play" /> Watch trailer
+                  </button>
+                )}
                 <button type="button" className="btn btn--ghost" aria-pressed={saved} onClick={() => toggle(film.id)}>
                   <Icon name={saved ? 'check' : 'plus'} /> {saved ? 'On your watchlist' : 'Add to watchlist'}
                 </button>
@@ -136,9 +143,9 @@ export function MovieDetailsPage() {
             <h2 id="overview-title" className="details__h2">
               Overview
             </h2>
-            <p>{film.overview}</p>
+            <p>{film.overview || 'No overview yet.'}</p>
 
-            <h2 className="details__h2 details__h2--cast">Cast</h2>
+            {film.cast.length > 0 && <h2 className="details__h2 details__h2--cast">Cast</h2>}
             <ul className="cast">
               {film.cast.map((name) => (
                 <li key={name} className="cast__person">
@@ -159,15 +166,15 @@ export function MovieDetailsPage() {
             <dl>
               <div>
                 <dt>Director</dt>
-                <dd>{film.director}</dd>
+                <dd>{film.director ?? 'Unknown'}</dd>
               </div>
               <div>
                 <dt>Released</dt>
-                <dd>{dateFormat.format(new Date(film.releaseDate))}</dd>
+                <dd>{film.releaseDate ? dateFormat.format(new Date(film.releaseDate)) : 'Unknown'}</dd>
               </div>
               <div>
                 <dt>Runtime</dt>
-                <dd>{formatRuntime(film.runtimeMinutes)}</dd>
+                <dd>{formatRuntime(film.runtimeMinutes) ?? 'Unknown'}</dd>
               </div>
               <div>
                 <dt>Genres</dt>
@@ -175,7 +182,7 @@ export function MovieDetailsPage() {
               </div>
               <div>
                 <dt>Rating</dt>
-                <dd>{film.tmdbRating.toFixed(1)} / 10 on TMDB</dd>
+                <dd>{film.tmdbRating === null ? 'No votes yet' : `${formatRating(film.tmdbRating)} / 10 on TMDB`}</dd>
               </div>
             </dl>
           </aside>

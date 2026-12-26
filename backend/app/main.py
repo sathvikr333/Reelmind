@@ -4,6 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.routers import auth, me, movies
 
 app = FastAPI(
     title="ReelMind API",
@@ -16,9 +17,17 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
+    # Lets the browser send and receive the refresh-token cookie. Only safe
+    # with an explicit origin list (never "*" together with credentials).
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Each router holds one area's endpoints; main.py only plugs them in.
+app.include_router(movies.router)
+app.include_router(auth.router)
+app.include_router(me.router)
 
 
 @app.get("/health")
