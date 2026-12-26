@@ -5,6 +5,12 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env")
 
     database_url: str
+    # Connections each API process keeps open to Postgres. Postgres allows
+    # ~100 in total by default, so processes x (pool + overflow) must stay
+    # under that (or put PgBouncer in front). Sync routes run in a thread
+    # pool of 40, so a request may wait briefly for a free connection.
+    db_pool_size: int = 10
+    db_max_overflow: int = 10  # extra connections allowed during bursts
 
     # Optional: without it the API serves only films already in the database
     # (no TMDB search fallback). Sent as a header, never in a URL.

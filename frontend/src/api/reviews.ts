@@ -1,42 +1,106 @@
 /*
-  Reviews for a film.
+  Reviews, ratings and reactions (backend/app/routers/reviews.py, ratings.py).
 
-  `submitReview` shows the rules the backend will enforce. They live here in
-  the api layer on purpose: the real server must check them too (never trust
-  the browser), and when it does, only the body of this function changes.
+  Reading reviews needs no account; everything that writes needs one (the
+  access token is added by client.ts). The server checks every rule again
+  (length, 1-10, "only your own review"): the limits here only give faster
+  feedback in the form.
 */
-import { MOCK_REVIEWS } from '../data/mockReviews';
-import type { Review, ReviewDraft } from '../types/review';
+import type { CommunityStats } from '../types/movie';
+import type { MyFilmState, Reaction, Review, ReviewPage } from '../types/review';
+import { ApiError, apiGet, apiRequest } from './client';
+import { toStats, type MovieStatsDto } from './movies';
 
-export const MIN_REVIEW_LENGTH = 20;
-export const MAX_REVIEW_LENGTH = 1000;
+export const MAX_REVIEW_LENGTH = 5000; // same as REVIEW_MAX_LENGTH in backend/app/models.py
+export const REVIEWS_PAGE_SIZE = 10;
 
-const LATENCY_MS = 450;
-const SUBMIT_LATENCY_MS = 900;
+interface ReviewDto {
+  id: number;
+  movie_id: number;
+  body: string;
+  created_at: string;
+  updated_at: string;
+  username: string;
+  author_rating: number | null;
+}
 
-export function getReviews(movieId: number): Promise<Review[]> {
-  const reviews = MOCK_REVIEWS.filter((r) => r.movieId === movieId).sort((a, b) => b.postedOn.localeCompare(a.postedOn));
-  return new Promise((resolve) => setTimeout(() => resolve(reviews), LATENCY_MS));
+function toReview(dto: ReviewDto): Review {
+  return {
+    id: dto.id,
+    movieId: dto.movie_id,
+    username: dto.username,
+    rating: dto.author_rating,
+    postedOn: dto.created_at,
+    edited: dto.updated_at !== dto.created_at,
+    body: dto.body,
+  };
+}
+
+export async function getReviews(movieId: number, cursor?: string | null): Promise<ReviewPage> {
+  const page = await apiGet<{ items: ReviewDto[]; next_cursor: string | null; total: number }>(
+    `/movies/${movieId}/reviews`,
+    { limit: REVIEWS_PAGE_SIZE, cursor },
+  );
+  return { reviews: page.items.map(toReview), nextCursor: page.next_cursor, total: page.total };
 }
 
 export class ReviewError extends Error {}
 
-export function submitReview(movieId: number, draft: ReviewDraft, username: string): Promise<Review> {
-  return new Promise((resolve, reject) => {
-    setTimeout(() => {
-      const body = draft.body.trim();
-      if (draft.rating < 1 || draft.rating > 10) return reject(new ReviewError('Pick a rating from 1 to 10.'));
-      if (body.length < MIN_REVIEW_LENGTH) return reject(new ReviewError(`Write at least ${MIN_REVIEW_LENGTH} characters.`));
-      if (body.length > MAX_REVIEW_LENGTH) return reject(new ReviewError(`Keep it under ${MAX_REVIEW_LENGTH} characters.`));
-      resolve({
-        id: `mine-${Date.now()}`,
-        movieId,
-        username,
-        rating: draft.rating,
-        postedOn: new Date().toISOString().slice(0, 10),
-        body,
-        mine: true,
-      });
-    }, SUBMIT_LATENCY_MS);
-  });
+/** Turn an API failure into a sentence for the form. */
+function reviewError(error: unknown): ReviewError {
+  if (error instanceof ApiError) {
+    if (error.status === 409 || error.status === 403) return new ReviewError(error.message);
+    if (error.status === 422) return new ReviewError(`Write between 1 and ${MAX_REVIEW_LENGTH} characters.`);
+    if (error.status === 401) return new ReviewError('Please sign in again.');
+  }
+  return new ReviewError('Could not save your review. Check your connection and try again.');
+}
+
+async function sendReview(path: string, method: 'POST' | 'PATCH', body: string): Promise<Review> {
+  try {
+    return toReview(await apiRequest<ReviewDto>(path, { method, body: { body } }));
+  } catch (error) {
+    throw reviewError(error);
+  }
+}
+
+export function createReview(movieId: number, body: string): Promise<Review> {
+  return sendReview(`/movies/${movieId}/reviews`, 'POST', body);
+}
+
+export function updateReview(reviewId: number, body: string): Promise<Review> {
+  return sendReview(`/reviews/${reviewId}`, 'PATCH', body);
+}
+
+export async function deleteReview(reviewId: number): Promise<void> {
+  try {
+    await apiRequest<void>(`/reviews/${reviewId}`, { method: 'DELETE' });
+  } catch (error) {
+    throw reviewError(error);
+  }
+}
+
+// ---- ratings and reactions: each answer is the film's updated numbers ----
+
+async function stats(path: string, method: 'PUT' | 'DELETE', body?: object): Promise<CommunityStats> {
+  const dto = await apiRequest<MovieStatsDto>(path, { method, body });
+  return toStats(dto);
+}
+
+export const rateMovie = (movieId: number, rating: number) => stats(`/movies/${movieId}/rating`, 'PUT', { rating });
+export const clearRating = (movieId: number) => stats(`/movies/${movieId}/rating`, 'DELETE');
+export const reactToMovie = (movieId: number, value: Reaction) =>
+  stats(`/movies/${movieId}/reaction`, 'PUT', { value });
+export const clearReaction = (movieId: number) => stats(`/movies/${movieId}/reaction`, 'DELETE');
+
+export async function getMyFilmState(movieId: number): Promise<MyFilmState> {
+  const dto = await apiRequest<{ rating: number | null; reaction: Reaction | null; review: ReviewDto | null }>(
+    `/movies/${movieId}/me`,
+  );
+  return { rating: dto.rating, reaction: dto.reaction, review: dto.review ? toReview(dto.review) : null };
+}
+
+/** counts[0] = how many 1s ... counts[9] = how many 10s. */
+export async function getRatingHistogram(movieId: number): Promise<number[]> {
+  return (await apiRequest<{ counts: number[] }>(`/movies/${movieId}/ratings`)).counts;
 }

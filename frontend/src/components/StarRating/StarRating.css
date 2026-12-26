@@ -78,3 +78,16 @@
 .stars--static small {
   color: var(--c-text-faint);
 }
+
+/* Ten stars must fit one row inside a card on a 375px phone. */
+@media (max-width: 480px) {
+  .stars__star {
+    width: 27px;
+    height: 40px;
+  }
+
+  .stars__star svg {
+    width: 21px;
+    height: 21px;
+  }
+}

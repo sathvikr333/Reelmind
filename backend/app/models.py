@@ -1,10 +1,12 @@
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint, func
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, SmallInteger, String, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+REVIEW_MAX_LENGTH = 5000  # characters; schemas.py and the frontend use the same limit
 
 
 class User(Base):
@@ -41,6 +43,10 @@ class Movie(Base):
     __table_args__ = (
         CheckConstraint("runtime_minutes > 0", name="movies_runtime_positive"),
         CheckConstraint("vote_count >= 0", name="movies_vote_count_not_negative"),
+        CheckConstraint(
+            "rating_count >= 0 AND rating_sum >= 0 AND review_count >= 0 AND like_count >= 0 AND dislike_count >= 0",
+            name="movies_counters_not_negative",
+        ),
         # Trigram index (pg_trgm): makes title ILIKE '%dune%' fast on a large
         # table. A normal B-tree index can't help with a leading wildcard.
         Index(
@@ -80,6 +86,23 @@ class Movie(Base):
     # trailer) are fetched the first time someone opens the film.
     details_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # ReelMind's OWN community numbers (TMDB's are vote_average/vote_count).
+    # Stored on the film instead of counted on every page view: a film page
+    # or a list of 60 films would otherwise run COUNT/AVG over the ratings
+    # table each time. Database TRIGGERS on ratings/reviews/movie_reactions
+    # keep them right (see migration 6), so no code path can forget, not even
+    # an ON DELETE CASCADE when a user deletes their account.
+    rating_count: Mapped[int] = mapped_column(server_default="0")
+    rating_sum: Mapped[int] = mapped_column(BigInteger, server_default="0")  # average = sum / count
+    review_count: Mapped[int] = mapped_column(server_default="0")
+    like_count: Mapped[int] = mapped_column(server_default="0")
+    dislike_count: Mapped[int] = mapped_column(server_default="0")
+
+    @property
+    def rating_avg(self) -> float | None:
+        """Average ReelMind rating (1-10), or None before anyone has rated."""
+        return round(self.rating_sum / self.rating_count, 2) if self.rating_count else None
+
     # Not a column: a Python-side shortcut through the link table, so
     # movie.genres gives Genre objects. lazy="selectin" loads the genres of
     # a whole page of films in ONE extra query (avoids the "N+1" problem:
@@ -117,12 +140,15 @@ class Rating(Base):
         CheckConstraint("rating BETWEEN 1 AND 10", name="ratings_rating_range"),
         # One rating per user per movie. Changing your rating = UPDATE, not a new row.
         UniqueConstraint("user_id", "movie_id", name="ratings_user_movie_unique"),
+        # A film's rating histogram (how many 1s, 2s, ... 10s) is read from
+        # this index alone (an "index-only scan"), never the table.
+        Index("ratings_movie_rating_idx", "movie_id", "rating"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     movie_id: Mapped[int] = mapped_column(ForeignKey("movies.id", ondelete="CASCADE"))
-    rating: Mapped[int]
+    rating: Mapped[int] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # onupdate: SQLAlchemy sets this to now() every time it UPDATEs the row.
     updated_at: Mapped[datetime] = mapped_column(
@@ -132,7 +158,14 @@ class Rating(Base):
 
 class Review(Base):
     __tablename__ = "reviews"
-    __table_args__ = (UniqueConstraint("user_id", "movie_id", name="reviews_user_movie_unique"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "movie_id", name="reviews_user_movie_unique"),
+        CheckConstraint(f"char_length(body) BETWEEN 1 AND {REVIEW_MAX_LENGTH}", name="reviews_body_length"),
+        # "This film's reviews, newest first, the next page after X": the
+        # index has them in exactly that order (keyset pagination, see
+        # routers/reviews.py), so a page costs the same at review 20 or 2M.
+        Index("reviews_movie_created_idx", "movie_id", "created_at", "id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
@@ -142,6 +175,32 @@ class Review(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class MovieReaction(Base):
+    """A thumbs up (+1) or thumbs down (-1) on a film. One per user per film:
+    the primary key is the pair, so a second click can only change it."""
+
+    __tablename__ = "movie_reactions"
+    __table_args__ = (CheckConstraint("value IN (-1, 1)", name="movie_reactions_value"),)
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    movie_id: Mapped[int] = mapped_column(ForeignKey("movies.id", ondelete="CASCADE"), primary_key=True, index=True)
+    value: Mapped[int] = mapped_column(SmallInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RateLimitHit(Base):
+    """Counters for rate limiting (e.g. failed logins), one row per key per
+    time window. In Postgres rather than in the API's memory so that every
+    API process (and every server) shares the same counts. At large scale
+    this moves to Redis; the interface in app/ratelimit.py stays the same."""
+
+    __tablename__ = "rate_limit_hits"
+
+    key: Mapped[str] = mapped_column(primary_key=True)  # e.g. "login:ip:203.0.113.7"
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    hits: Mapped[int]
 
 
 class WatchlistItem(Base):

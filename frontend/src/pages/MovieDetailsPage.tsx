@@ -14,6 +14,8 @@ import { Tilt } from '../components/Tilt/Tilt';
 import { TrailerModal } from '../components/TrailerModal/TrailerModal';
 import { useWatchlist } from '../context/watchlistContext';
 import { useAsync } from '../hooks/useAsync';
+import { useFilmActivity } from '../hooks/useFilmActivity';
+import type { Movie } from '../types/movie';
 import { formatRating, formatRuntime, releaseYear } from '../utils/format';
 import './MovieDetailsPage.css';
 
@@ -26,14 +28,6 @@ export function MovieDetailsPage() {
   const movieId = Number(id);
   const movie = useAsync(() => getMovie(movieId), [movieId]);
   const similar = useAsync(() => getSimilarMovies(movieId), [movieId]);
-
-  const [trailerOpen, setTrailerOpen] = useState(false);
-  const { has, toggle } = useWatchlist();
-  const reduceMotion = useReducedMotion();
-
-  // The backdrop moves slower than the page, which makes it feel far away.
-  const { scrollY } = useScroll();
-  const backdropY = useTransform(scrollY, [0, 700], [0, reduceMotion ? 0 : 140]);
 
   if (movie.status === 'loading') {
     return (
@@ -53,8 +47,19 @@ export function MovieDetailsPage() {
     );
   }
 
-  const film = movie.data;
+  return <FilmPage film={movie.data} similar={similar.status === 'success' ? similar.data : []} />;
+}
+
+function FilmPage({ film, similar }: { film: Movie; similar: Movie[] }) {
+  const [trailerOpen, setTrailerOpen] = useState(false);
+  const { has, toggle } = useWatchlist();
+  const reduceMotion = useReducedMotion();
+  // The backdrop moves slower than the page, which makes it feel far away.
+  const { scrollY } = useScroll();
+  const backdropY = useTransform(scrollY, [0, 700], [0, reduceMotion ? 0 : 140]);
+  const activity = useFilmActivity(film);
   const saved = has(film.id);
+  const community = activity.stats;
 
   return (
     <>
@@ -117,6 +122,12 @@ export function MovieDetailsPage() {
                   <Icon name="star" />
                   {formatRating(film.tmdbRating)} <small>TMDB</small>
                 </li>
+                {community.ratingCount > 0 && (
+                  <li className="details__rating details__rating--rm">
+                    <Icon name="star" />
+                    {formatRating(community.ratingAvg)} <small>ReelMind · {community.ratingCount.toLocaleString('en')}</small>
+                  </li>
+                )}
                 {releaseYear(film) && <li>{releaseYear(film)}</li>}
                 {film.runtimeMinutes !== null && <li>{formatRuntime(film.runtimeMinutes)}</li>}
               </motion.ul>
@@ -130,7 +141,7 @@ export function MovieDetailsPage() {
                 <button type="button" className="btn btn--ghost" aria-pressed={saved} onClick={() => toggle(film.id)}>
                   <Icon name={saved ? 'check' : 'plus'} /> {saved ? 'On your watchlist' : 'Add to watchlist'}
                 </button>
-                <ReactionButtons movieId={film.id} />
+                <ReactionButtons activity={activity} />
               </motion.div>
             </motion.div>
           </div>
@@ -189,11 +200,11 @@ export function MovieDetailsPage() {
         </div>
 
         {/* key: a new film gets a fresh form instead of reusing the last film's text. */}
-        <Reviews key={film.id} movieId={film.id} movieTitle={film.title} />
+        <Reviews key={film.id} movieId={film.id} movieTitle={film.title} activity={activity} />
       </div>
 
-      {similar.status === 'success' && similar.data.length > 0 && (
-        <MovieRow number={1} title="More like this" variant="poster" movies={similar.data} />
+      {similar.length > 0 && (
+        <MovieRow number={1} title="More like this" variant="poster" movies={similar} />
       )}
 
       <SiteFooter />

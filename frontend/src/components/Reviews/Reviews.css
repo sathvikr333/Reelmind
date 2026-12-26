@@ -238,3 +238,89 @@
     gap: 12px;
   }
 }
+
+/* ---- Day 5: score spread, your rating, guest prompt, paging ---- */
+.histogram {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 6px;
+  max-width: 420px;
+  height: 92px;
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+}
+
+.histogram li {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 6px;
+  min-width: 0;
+}
+
+.histogram__bar {
+  align-self: end;
+  height: max(3px, var(--h));
+  border-radius: 4px 4px 1px 1px;
+  background: linear-gradient(180deg, var(--c-gold), rgba(255, 208, 0, 0.35));
+  transform-origin: bottom;
+  animation: histogram-grow 0.9s var(--ease-out) both;
+}
+
+
+.histogram__label {
+  color: var(--c-text-faint);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+@keyframes histogram-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .histogram__bar {
+    animation: none;
+  }
+}
+
+.review-form__rating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.review-form__guest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  color: var(--c-text-muted);
+}
+
+.review-form__review {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--c-line);
+}
+
+.review__edited {
+  color: var(--c-text-faint);
+  font-size: 0.78rem;
+  font-style: italic;
+}
+
+.review-list__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  max-width: 760px;
+  margin-top: var(--space-5);
+  color: var(--c-red);
+  font-size: 0.9rem;
+}

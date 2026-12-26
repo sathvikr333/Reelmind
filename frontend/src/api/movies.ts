@@ -7,7 +7,7 @@
   api/ layer. The backend sends snake_case JSON; toMovie() converts it to the
   camelCase Movie shape the components use.
 */
-import type { Movie } from '../types/movie';
+import type { CommunityStats, Movie } from '../types/movie';
 import { ApiError, apiGet } from './client';
 
 /** The JSON of one film, exactly as backend/app/schemas.py MovieOut sends it. */
@@ -29,6 +29,24 @@ export interface MovieDto {
   top_cast: string[];
   trailer_key: string | null;
   genres: string[];
+  rating_avg: number | null;
+  rating_count: number;
+  review_count: number;
+  like_count: number;
+  dislike_count: number;
+}
+
+/** Community numbers; the rating/reaction endpoints send just these back. */
+export type MovieStatsDto = Pick<MovieDto, 'rating_avg' | 'rating_count' | 'review_count' | 'like_count' | 'dislike_count'>;
+
+export function toStats(dto: MovieStatsDto): CommunityStats {
+  return {
+    ratingAvg: dto.rating_avg,
+    ratingCount: dto.rating_count,
+    reviewCount: dto.review_count,
+    likeCount: dto.like_count,
+    dislikeCount: dto.dislike_count,
+  };
 }
 
 interface MoviePageDto {
@@ -62,6 +80,7 @@ export function toMovie(dto: MovieDto): Movie {
     posterPath: dto.poster_path,
     backdropPath: dto.backdrop_path,
     trailerKey: dto.trailer_key,
+    community: toStats(dto),
   };
 }
 

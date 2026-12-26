@@ -6,16 +6,19 @@ is rolled back at the end: each test starts from empty tables, and tests can't
 affect each other.
 """
 
+from pathlib import Path
+
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-import app.models  # noqa: F401  (registers every table on Base.metadata)
 from app.config import settings
-from app.database import Base, get_db
+from app.database import get_db
 from app.main import app
 from app.routers import movies as movies_router
 from app.tmdb import get_tmdb
@@ -38,13 +41,15 @@ def engine():
     admin.dispose()
 
     engine = create_engine(TEST_URL)
+    # Start from nothing, then run the REAL migrations, exactly as production
+    # does. That also tests the migrations, and brings in what the models
+    # can't describe: the pg_trgm extension and the counter triggers.
     with engine.begin() as conn:
-        # The trigram index on movies.title needs this extension.
-        conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
-    # Built from the models (fast). Migrations are checked separately with
-    # `alembic upgrade head` / `alembic check`.
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+        alembic_cfg = Config(str(Path(__file__).parent.parent / "alembic.ini"))
+        alembic_cfg.attributes["connection"] = conn
+        command.upgrade(alembic_cfg, "head")
     yield engine
     engine.dispose()
 

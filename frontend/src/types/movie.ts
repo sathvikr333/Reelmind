@@ -21,4 +21,14 @@ export interface Movie {
   posterPath: string | null; // TMDB image path, e.g. "/abc.jpg"
   backdropPath: string | null;
   trailerKey: string | null; // YouTube video id
+  community: CommunityStats;
+}
+
+/** ReelMind's own numbers (not TMDB's): from this site's users. */
+export interface CommunityStats {
+  ratingAvg: number | null; // 1-10; null = nobody on ReelMind has rated it yet
+  ratingCount: number;
+  reviewCount: number;
+  likeCount: number;
+  dislikeCount: number;
 }

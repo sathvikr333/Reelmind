@@ -120,7 +120,9 @@ def test_refresh_rotates_the_cookie_and_returns_a_new_access_token(client, db):
 
 
 def test_reusing_an_old_refresh_token_logs_out_every_session(client, db, monkeypatch):
-    monkeypatch.setattr(auth_router, "REUSE_GRACE", timedelta(0))  # no race window in this test
+    # Negative, not 0: Windows clocks can return the same instant twice, and
+    # "elapsed > 0" would then be False and the test would fail at random.
+    monkeypatch.setattr(auth_router, "REUSE_GRACE", timedelta(seconds=-1))  # no race window
     register(client)
     stolen = client.cookies.get("rm_refresh")
     client.post("/auth/refresh")  # the real user refreshes: `stolen` is now used up

@@ -14,11 +14,12 @@ How a session works:
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import ratelimit
 from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user
@@ -40,6 +41,20 @@ REFRESH_COOKIE = "rm_refresh"
 # The second arrives just after the first revoked it. Within this window
 # that's treated as a race, not as theft.
 REUSE_GRACE = timedelta(seconds=30)
+
+# Password guessing limits (failed logins in a 15-minute window).
+# Three keys, because attacks come in three shapes:
+#   one IP trying one account      -> email+ip, tight (10)
+#   many IPs (a botnet) on one acct -> email, looser (50) so an attacker
+#                                      can't easily lock the real owner out
+#   one IP trying many accounts     -> ip (100; offices/NAT share an IP)
+WINDOW = 15 * 60
+LOGIN_LIMITS = (
+    ratelimit.Limit("login:email_ip", 10, WINDOW),
+    ratelimit.Limit("login:email", 50, WINDOW),
+    ratelimit.Limit("login:ip", 100, WINDOW),
+)
+REGISTER_LIMIT = ratelimit.Limit("register:ip", 20, 60 * 60)  # sign-ups per IP per hour
 
 
 def _now() -> datetime:
@@ -85,8 +100,13 @@ def _unauthorized(response: Response, detail: str) -> HTTPException:
 
 
 @router.post("/auth/register", response_model=AuthOut, status_code=status.HTTP_201_CREATED)
-def register(body: RegisterIn, response: Response, db: Session = Depends(get_db)):
+def register(body: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)):
     """Create an account and sign it in."""
+    ip = ratelimit.client_ip(request)
+    hits = ratelimit.hit(db, REGISTER_LIMIT, ip)
+    db.commit()  # every attempt counts, even ones that fail below with 409
+    if hits > REGISTER_LIMIT.max_hits:
+        raise ratelimit.too_many(REGISTER_LIMIT)
     # Usernames are compared ignoring case, so "Alice" can't impersonate "alice".
     if db.scalar(select(User.id).where(func.lower(User.username) == body.username.lower())):
         raise HTTPException(status.HTTP_409_CONFLICT, "That username is taken.")
@@ -106,12 +126,24 @@ def register(body: RegisterIn, response: Response, db: Session = Depends(get_db)
 
 
 @router.post("/auth/login", response_model=AuthOut)
-def login(body: LoginIn, response: Response, db: Session = Depends(get_db)):
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    ip = ratelimit.client_ip(request)
+    subjects = (f"{body.email}|{ip}", body.email, ip)  # one per LOGIN_LIMITS entry
+    # Checked BEFORE the password: once over the limit, even the right
+    # password is refused until the window ends, or guessing could go on.
+    for limit, subject in zip(LOGIN_LIMITS, subjects):
+        if ratelimit.count(db, limit, subject) >= limit.max_hits:
+            raise ratelimit.too_many(limit)
+
     user = db.scalar(select(User).where(User.email == body.email))
     # verify_password does the full (slow) check even when the user doesn't
     # exist, and the message is the same either way: no way to learn which
     # emails have accounts.
     if not verify_password(user.password_hash if user else None, body.password):
+        # Only FAILED attempts count, so normal sign-ins never hit a limit.
+        for limit, subject in zip(LOGIN_LIMITS, subjects):
+            ratelimit.hit(db, limit, subject)
+        db.commit()  # keep the counts even though this request fails
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password.")
     assert user is not None
     if needs_rehash(user.password_hash):

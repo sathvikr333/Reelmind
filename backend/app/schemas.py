@@ -7,9 +7,11 @@ password_hash) can reach the JSON by accident.
 """
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+
+from app.models import REVIEW_MAX_LENGTH
 
 
 class MovieOut(BaseModel):
@@ -34,6 +36,12 @@ class MovieOut(BaseModel):
     top_cast: list[str]  # top-billed actors, in billing order
     trailer_key: str | None  # YouTube video id
     genres: list[str]  # names, e.g. ["Action", "Drama"]
+    # ReelMind's own community numbers (kept up to date by DB triggers).
+    rating_avg: float | None  # 1-10; null = no ReelMind ratings yet
+    rating_count: int
+    review_count: int
+    like_count: int
+    dislike_count: int
 
     @field_validator("genres", mode="before")
     @classmethod
@@ -101,3 +109,66 @@ class AuthOut(BaseModel):
     token_type: str = "bearer"
     expires_in: int  # seconds until the access token expires
     user: UserOut
+
+
+# ---------- ratings, reactions, reviews ----------
+
+class RatingIn(BaseModel):
+    # Whole numbers 1-10 (the UI shows them as 0.5-5 stars). 7.5 is refused.
+    rating: int = Field(ge=1, le=10, strict=True)
+
+
+class ReactionIn(BaseModel):
+    value: Literal["like", "dislike"]
+
+
+class MovieStats(BaseModel):
+    """A film's community numbers, sent back after a rating/reaction change
+    so the page can update without loading the whole film again."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    rating_avg: float | None
+    rating_count: int
+    review_count: int
+    like_count: int
+    dislike_count: int
+
+
+class RatingHistogram(BaseModel):
+    counts: list[int]  # counts[0] = how many 1s, ..., counts[9] = how many 10s
+
+
+# Leading/trailing spaces removed; empty after that = refused.
+ReviewBody = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=REVIEW_MAX_LENGTH)]
+
+
+class ReviewIn(BaseModel):
+    body: ReviewBody
+
+
+class ReviewOut(BaseModel):
+    id: int
+    movie_id: int
+    body: str
+    created_at: datetime
+    updated_at: datetime  # differs from created_at = edited
+    username: str
+    # The author's CURRENT rating of the film (ratings are separate from
+    # reviews, so this changes if they re-rate); null = not rated.
+    author_rating: int | None
+
+
+class ReviewPage(BaseModel):
+    items: list[ReviewOut]
+    # Opaque "continue after here" marker; null = this was the last page.
+    next_cursor: str | None
+    total: int
+
+
+class MyMovieState(BaseModel):
+    """Everything the signed-in user has done with one film, in one request."""
+
+    rating: int | None
+    reaction: Literal["like", "dislike"] | None
+    review: ReviewOut | None

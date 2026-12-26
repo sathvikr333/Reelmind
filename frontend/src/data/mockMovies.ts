@@ -6,7 +6,7 @@ import type { Movie } from '../types/movie';
   loglines and overviews are our own short summaries.
   Popularity numbers are invented, only to give the rows a sort order.
 */
-export const MOCK_MOVIES: Movie[] = [
+const RAW: Omit<Movie, 'community'>[] = [
   {
     id: 1,
     tmdbId: 693134,
@@ -260,3 +260,9 @@ export const MOCK_MOVIES: Movie[] = [
     trailerKey: 'UaVTIH8mujA',
   },
 ];
+
+// Mock films have no ReelMind ratings (this file goes away with the Day 6 analytics).
+export const MOCK_MOVIES: Movie[] = RAW.map((movie) => ({
+  ...movie,
+  community: { ratingAvg: null, ratingCount: 0, reviewCount: 0, likeCount: 0, dislikeCount: 0 },
+}));

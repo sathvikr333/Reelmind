@@ -84,7 +84,7 @@ export function refreshSession(): Promise<AuthResponse | null> {
 // ---------- requests ----------
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   params?: Params;
   body?: unknown;
 }

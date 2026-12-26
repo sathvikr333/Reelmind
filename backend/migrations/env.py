@@ -39,6 +39,15 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Normal mode: connect to the database and apply migrations."""
+    # The tests hand us their own connection (to reelmind_test), so the same
+    # migrations build the test database; otherwise connect via .env.
+    given = config.attributes.get("connection")
+    if given is not None:
+        context.configure(connection=given, target_metadata=target_metadata)
+        with context.begin_transaction():
+            context.run_migrations()
+        return
+
     connectable = create_engine(settings.database_url, poolclass=pool.NullPool)
 
     with connectable.connect() as connection:

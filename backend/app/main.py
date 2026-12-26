@@ -4,7 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.routers import auth, me, movies
+from app.routers import auth, me, movies, ratings, reviews
 
 app = FastAPI(
     title="ReelMind API",
@@ -28,6 +28,8 @@ app.add_middleware(
 app.include_router(movies.router)
 app.include_router(auth.router)
 app.include_router(me.router)
+app.include_router(ratings.router)
+app.include_router(reviews.router)
 
 
 @app.get("/health")

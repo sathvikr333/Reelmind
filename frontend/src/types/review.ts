@@ -1,15 +1,26 @@
 export interface Review {
-  id: string;
+  id: number;
   movieId: number;
   username: string;
-  rating: number; // 1-10, same range as the database CHECK constraint
-  postedOn: string; // ISO date
+  /** The author's current rating of the film (1-10), or null if they haven't rated it. */
+  rating: number | null;
+  postedOn: string; // ISO date-time
+  edited: boolean;
   body: string;
-  /** True for reviews written in this browser (vs the sample ones). */
-  mine?: boolean;
 }
 
-export interface ReviewDraft {
-  rating: number;
-  body: string;
+export interface ReviewPage {
+  reviews: Review[];
+  /** Pass to getReviews for the next page; null = no more. */
+  nextCursor: string | null;
+  total: number;
+}
+
+export type Reaction = 'like' | 'dislike';
+
+/** What the signed-in user has done with one film. */
+export interface MyFilmState {
+  rating: number | null;
+  reaction: Reaction | null;
+  review: Review | null;
 }

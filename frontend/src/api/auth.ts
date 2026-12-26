@@ -32,8 +32,8 @@ function toSessionUser(body: AuthResponse): SessionUser {
 /** Turn server errors into sentences for the form; rethrow anything else. */
 function asAuthError(error: unknown): never {
   if (error instanceof ApiError) {
-    if (typeof error.detail === 'string' && (error.status === 401 || error.status === 409)) {
-      throw new AuthError(error.detail); // "Incorrect email or password.", "That username is taken."
+    if (typeof error.detail === 'string' && (error.status === 401 || error.status === 409 || error.status === 429)) {
+      throw new AuthError(error.detail); // "Incorrect email or password.", "That username is taken.", "Too many attempts..."
     }
     if (error.status === 422) throw new AuthError('Please check the details and try again.');
   }
