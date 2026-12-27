@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import get_current_user
-from app.models import MovieReaction, Rating, Review, User
+from app.models import DiaryEntry, MovieReaction, Rating, Review, User
 from app.routers.reviews import require_movie, review_query, to_out
 from app.schemas import MovieStats, MyMovieState, RatingHistogram, RatingIn, ReactionIn
 
@@ -99,16 +99,23 @@ def rating_histogram(movie_id: int, db: Session = Depends(get_db)):
 
 @router.get("/movies/{movie_id}/me", response_model=MyMovieState)
 def my_state(movie_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """The caller's rating, reaction and review of one film: the film page
-    needs all three, so one request instead of three."""
+    """The caller's rating, reaction, review and watch history of one film:
+    the film page needs all of it, so one request instead of four."""
     require_movie(db, movie_id)
     rating = db.scalar(select(Rating.rating).where(Rating.user_id == user.id, Rating.movie_id == movie_id))
     value = db.scalar(
         select(MovieReaction.value).where(MovieReaction.user_id == user.id, MovieReaction.movie_id == movie_id)
     )
     row = db.execute(review_query().where(Review.user_id == user.id, Review.movie_id == movie_id)).first()
+    times, last = db.execute(
+        select(func.count(), func.max(DiaryEntry.watched_on)).where(
+            DiaryEntry.user_id == user.id, DiaryEntry.movie_id == movie_id
+        )
+    ).one()
     return MyMovieState(
         rating=rating,
         reaction={1: "like", -1: "dislike"}.get(value) if value is not None else None,
         review=to_out(row) if row else None,
+        times_watched=times,
+        last_watched_on=last,
     )

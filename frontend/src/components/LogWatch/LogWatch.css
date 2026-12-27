@@ -1,0 +1,76 @@
+.log-watch {
+  display: grid;
+  gap: var(--space-5);
+  padding: 30px 28px 26px;
+}
+
+.log-watch__eyebrow {
+  color: var(--c-red);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.log-watch__title {
+  margin-top: -14px;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(1.9rem, 5vw, 2.5rem);
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.log-watch__field {
+  display: grid;
+  gap: 8px;
+  color: var(--c-text-muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.log-watch__field input {
+  width: 100%;
+  max-width: 240px;
+  min-height: 46px;
+  padding: 10px 14px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-m);
+  background: var(--c-black);
+  color: var(--c-text);
+  font: inherit;
+  color-scheme: dark;
+}
+
+.log-watch__field input:focus {
+  outline: none;
+  border-color: var(--c-red);
+  box-shadow: 0 0 0 4px var(--c-red-soft);
+}
+
+.log-watch__error {
+  color: var(--c-red);
+  font-size: 0.88rem;
+}
+
+.log-watch__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* The "watched" line under the film's buttons. */
+.watched-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--c-text-muted);
+  font-size: 0.88rem;
+}
+
+.watched-note svg {
+  width: 16px;
+  height: 16px;
+  color: var(--c-gold);
+}

@@ -220,3 +220,45 @@
     color: var(--c-red);
   }
 }
+
+/* ---- Day 6: real data ---- */
+.analytics__guest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+  max-width: 760px;
+  padding: 24px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 16px;
+  background: var(--c-surface-1);
+}
+
+.analytics__guest p {
+  flex: 1 1 100%;
+  color: var(--c-text-muted);
+}
+
+.analytics__years {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: var(--space-5);
+}
+
+.analytics__empty {
+  margin-bottom: var(--space-5);
+}
+
+.analytics__more {
+  margin-top: var(--space-4);
+}
+
+.recent__fallback {
+  flex: none;
+  width: 40px;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 4px;
+  font-size: 0.4rem;
+}

@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
 
-from app.models import REVIEW_MAX_LENGTH
+from app.models import BIO_MAX, DISPLAY_NAME_MAX, REVIEW_MAX_LENGTH
 
 
 class MovieOut(BaseModel):
@@ -166,9 +166,131 @@ class ReviewPage(BaseModel):
     total: int
 
 
+class MovieBrief(BaseModel):
+    """A film in a list that only needs a title, year and poster (diary,
+    a user's reviews). Lighter than MovieOut: no genres query, small JSON."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    release_year: int | None
+    poster_path: str | None
+    runtime_minutes: int | None
+
+
+class UserReviewOut(ReviewOut):
+    """A review on a profile page: also says which film it is about."""
+
+    movie: MovieBrief
+
+
+class UserReviewPage(BaseModel):
+    items: list[UserReviewOut]
+    next_cursor: str | None
+
+
 class MyMovieState(BaseModel):
     """Everything the signed-in user has done with one film, in one request."""
 
     rating: int | None
     reaction: Literal["like", "dislike"] | None
     review: ReviewOut | None
+    times_watched: int  # diary entries for this film (0 = never logged)
+    last_watched_on: date | None
+
+
+# ---------- diary ----------
+
+class DiaryIn(BaseModel):
+    movie_id: int
+    watched_on: date  # a calendar day; the API refuses future dates
+
+
+class DiaryEdit(BaseModel):
+    watched_on: date
+
+
+class DiaryEntryOut(BaseModel):
+    id: int
+    watched_on: date
+    rewatch: bool  # an earlier entry of the same film exists
+    rating: int | None  # the user's CURRENT rating of the film
+    movie: MovieBrief
+
+
+class DiaryPage(BaseModel):
+    items: list[DiaryEntryOut]
+    next_cursor: str | None
+
+
+# ---------- profiles and stats ----------
+
+DisplayName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=DISPLAY_NAME_MAX)]
+Bio = Annotated[str, StringConstraints(strip_whitespace=True, max_length=BIO_MAX)]
+
+
+class ProfileEdit(BaseModel):
+    """PATCH: only the fields sent are changed; "" clears one."""
+
+    display_name: DisplayName | None = None
+    bio: Bio | None = None
+
+
+class ProfileCounts(BaseModel):
+    films_watched: int
+    diary_entries: int
+    ratings: int
+    reviews: int
+    watchlist: int
+
+
+class ProfileOut(BaseModel):
+    """A PUBLIC profile: no email, no ids that aren't needed."""
+
+    username: str
+    display_name: str | None
+    bio: str | None
+    joined: datetime
+    counts: ProfileCounts
+
+
+class MonthCount(BaseModel):
+    month: str  # "2026-03"
+    entries: int
+
+
+class YearCount(BaseModel):
+    year: int
+    entries: int
+    films: int
+
+
+class GenreCount(BaseModel):
+    genre: str
+    films: int  # distinct films of this genre (a film counts in each of its genres)
+
+
+class StatsOut(BaseModel):
+    """A user's numbers. `year` null = all time.
+
+    Counting rules (Letterboxd-style, chosen for ReelMind):
+    - films_watched counts each film ONCE (distinct films);
+    - diary_entries and watch_minutes count EVERY watch, rewatches included;
+    - a film with three genres adds one to each of the three;
+    - ratings are the user's current ratings (all time; not tied to a watch).
+    """
+
+    year: int | None
+    films_watched: int
+    diary_entries: int
+    rewatches: int
+    watch_minutes: int
+    entries_without_runtime: int  # watches we couldn't time (TMDB lacks the runtime)
+    ratings_count: int
+    average_rating: float | None
+    rating_distribution: list[int]  # [count of 1s, ..., count of 10s]
+    reviews_count: int
+    top_genres: list[GenreCount]
+    per_month: list[MonthCount]  # the 12 months of `year`, or the last 12 months
+    per_year: list[YearCount]  # every year with entries, newest first

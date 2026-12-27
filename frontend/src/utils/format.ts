@@ -30,3 +30,10 @@ export function joinMeta(parts: (string | null | undefined)[], separator = ' \u0
 export function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
+
+/** Today in the visitor's own time zone, as "YYYY-MM-DD" (what <input type=date> uses).
+ *  toISOString() alone is UTC, which is "tomorrow" or "yesterday" for part of the day in many places. */
+export function localToday(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}

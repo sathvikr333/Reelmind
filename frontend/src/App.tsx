@@ -8,6 +8,7 @@ import { WatchlistPage } from './pages/WatchlistPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { MovieDetailsPage } from './pages/MovieDetailsPage';
+import { UserPage } from './pages/UserPage';
 import { NotFoundPage } from './pages/placeholders';
 
 /*
@@ -31,6 +32,9 @@ export default function App() {
               <Route path="watchlist" element={<WatchlistPage />} />
               <Route path="analytics" element={<AnalyticsPage />} />
               <Route path="profile" element={<ProfilePage />} />
+              {/* Public member pages: anyone can read a profile, diary and stats. */}
+              <Route path="u/:username" element={<UserPage />} />
+              <Route path="u/:username/stats" element={<AnalyticsPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>

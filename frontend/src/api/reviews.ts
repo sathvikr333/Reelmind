@@ -94,10 +94,20 @@ export const reactToMovie = (movieId: number, value: Reaction) =>
 export const clearReaction = (movieId: number) => stats(`/movies/${movieId}/reaction`, 'DELETE');
 
 export async function getMyFilmState(movieId: number): Promise<MyFilmState> {
-  const dto = await apiRequest<{ rating: number | null; reaction: Reaction | null; review: ReviewDto | null }>(
-    `/movies/${movieId}/me`,
-  );
-  return { rating: dto.rating, reaction: dto.reaction, review: dto.review ? toReview(dto.review) : null };
+  const dto = await apiRequest<{
+    rating: number | null;
+    reaction: Reaction | null;
+    review: ReviewDto | null;
+    times_watched: number;
+    last_watched_on: string | null;
+  }>(`/movies/${movieId}/me`);
+  return {
+    rating: dto.rating,
+    reaction: dto.reaction,
+    review: dto.review ? toReview(dto.review) : null,
+    timesWatched: dto.times_watched,
+    lastWatchedOn: dto.last_watched_on,
+  };
 }
 
 /** counts[0] = how many 1s ... counts[9] = how many 10s. */

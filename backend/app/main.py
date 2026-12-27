@@ -4,7 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.routers import auth, me, movies, ratings, reviews
+from app.routers import auth, diary, me, movies, ratings, reviews, users
 
 app = FastAPI(
     title="ReelMind API",
@@ -30,6 +30,9 @@ app.include_router(auth.router)
 app.include_router(me.router)
 app.include_router(ratings.router)
 app.include_router(reviews.router)
+# After auth: its GET /users/me must match before GET /users/{username}.
+app.include_router(users.router)
+app.include_router(diary.router)
 
 
 @app.get("/health")

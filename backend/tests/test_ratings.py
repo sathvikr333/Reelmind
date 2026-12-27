@@ -83,7 +83,9 @@ def test_my_state_shows_only_my_own_rating_reaction_and_review(client, db):
 
     mine = client.get(f"/movies/{movie.id}/me", headers=alice).json()
     assert mine["rating"] == 9 and mine["reaction"] == "like" and mine["review"]["body"] == "Great."
-    assert client.get(f"/movies/{movie.id}/me", headers=bob).json() == {"rating": None, "reaction": None, "review": None}
+    assert client.get(f"/movies/{movie.id}/me", headers=bob).json() == {
+        "rating": None, "reaction": None, "review": None, "times_watched": 0, "last_watched_on": None
+    }
 
 
 def test_deleting_an_account_also_fixes_the_counters(client, db):

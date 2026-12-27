@@ -5,6 +5,7 @@ import { backdropUrl, posterUrl } from '../api/images';
 import { getMovie, getSimilarMovies } from '../api/movies';
 import { ComingSoon } from '../components/ComingSoon/ComingSoon';
 import { Icon } from '../components/Icon';
+import { LogWatchModal } from '../components/LogWatch/LogWatchModal';
 import { MovieRow } from '../components/MovieRow/MovieRow';
 import { PosterFallback } from '../components/PosterFallback/PosterFallback';
 import { ReactionButtons } from '../components/Reviews/ReactionButtons';
@@ -52,6 +53,8 @@ export function MovieDetailsPage() {
 
 function FilmPage({ film, similar }: { film: Movie; similar: Movie[] }) {
   const [trailerOpen, setTrailerOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const [justLogged, setJustLogged] = useState(false);
   const { has, toggle } = useWatchlist();
   const reduceMotion = useReducedMotion();
   // The backdrop moves slower than the page, which makes it feel far away.
@@ -141,8 +144,23 @@ function FilmPage({ film, similar }: { film: Movie; similar: Movie[] }) {
                 <button type="button" className="btn btn--ghost" aria-pressed={saved} onClick={() => toggle(film.id)}>
                   <Icon name={saved ? 'check' : 'plus'} /> {saved ? 'On your watchlist' : 'Add to watchlist'}
                 </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  onClick={() => (activity.signedIn ? setLogOpen(true) : activity.askToSignIn())}
+                >
+                  <Icon name="calendar" /> Log a watch
+                </button>
                 <ReactionButtons activity={activity} />
               </motion.div>
+              {activity.mine && activity.mine.timesWatched > 0 && (
+                <motion.p className="watched-note" variants={rise} role={justLogged ? 'status' : undefined}>
+                  <Icon name="check" />
+                  {justLogged ? 'Logged. ' : ''}
+                  Watched {activity.mine.timesWatched === 1 ? 'once' : `${activity.mine.timesWatched} times`}
+                  {activity.mine.lastWatchedOn && ` · last on ${dateFormat.format(new Date(activity.mine.lastWatchedOn))}`}
+                </motion.p>
+              )}
             </motion.div>
           </div>
         </div>
@@ -210,6 +228,15 @@ function FilmPage({ film, similar }: { film: Movie; similar: Movie[] }) {
       <SiteFooter />
 
       <TrailerModal movie={trailerOpen ? film : null} onClose={() => setTrailerOpen(false)} />
+      {logOpen && (
+        <LogWatchModal
+          open
+          onClose={() => setLogOpen(false)}
+          onLogged={() => setJustLogged(true)}
+          filmTitle={film.title}
+          activity={activity}
+        />
+      )}
     </>
   );
 }

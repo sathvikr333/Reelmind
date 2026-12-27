@@ -1,22 +1,36 @@
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, SmallInteger, String, UniqueConstraint, func
+from sqlalchemy import BigInteger, CheckConstraint, Column, DateTime, ForeignKey, Index, SmallInteger, String, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
 REVIEW_MAX_LENGTH = 5000  # characters; schemas.py and the frontend use the same limit
+DISPLAY_NAME_MAX = 50
+BIO_MAX = 300
 
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        # Usernames are unique IGNORING CASE ("Alice" vs "alice"), enforced by
+        # the database itself (an index on lower(username)), so two sign-ups
+        # racing each other can't both win. It also makes the case-insensitive
+        # lookup for /users/{username} an index lookup instead of a full scan.
+        Index("users_username_lower_key", func.lower(Column("username", String)), unique=True),
+        CheckConstraint(f"char_length(display_name) <= {DISPLAY_NAME_MAX}", name="users_display_name_length"),
+        CheckConstraint(f"char_length(bio) <= {BIO_MAX}", name="users_bio_length"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(unique=True)
     email: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Public profile text (optional).
+    display_name: Mapped[str | None]
+    bio: Mapped[str | None]
 
 
 class RefreshToken(Base):
@@ -165,6 +179,8 @@ class Review(Base):
         # index has them in exactly that order (keyset pagination, see
         # routers/reviews.py), so a page costs the same at review 20 or 2M.
         Index("reviews_movie_created_idx", "movie_id", "created_at", "id"),
+        # The same for "this user's reviews, newest first" (profile page).
+        Index("reviews_user_created_idx", "user_id", "created_at", "id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -216,9 +232,15 @@ class WatchlistItem(Base):
 class DiaryEntry(Base):
     __tablename__ = "diary"
     # No UniqueConstraint: rewatching a film is allowed, so the same user/movie
-    # can appear many times. The index speeds up "my diary, newest first" and
-    # the monthly analytics, which always filter by user and sort/group by date.
-    __table_args__ = (Index("diary_user_watched_idx", "user_id", "watched_on"),)
+    # can appear many times.
+    __table_args__ = (
+        # "This user's diary, newest first" (keyset pages on watched_on, id)
+        # and the stats, which always filter by user and group by date.
+        Index("diary_user_watched_idx", "user_id", "watched_on", "id"),
+        # "Has this user logged this film before?" (rewatch flag, film page).
+        Index("diary_user_movie_idx", "user_id", "movie_id"),
+        CheckConstraint("watched_on >= DATE '1870-01-01'", name="diary_watched_on_sane"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))

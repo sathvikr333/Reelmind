@@ -9,12 +9,13 @@ import {
   reactToMovie,
   updateReview,
 } from '../api/reviews';
+import { logWatch as postWatch } from '../api/users';
 import { useAuth } from '../context/authContext';
 import type { CommunityStats, Movie } from '../types/movie';
 import type { MyFilmState, Reaction, Review } from '../types/review';
 import { useAsync } from './useAsync';
 
-const NOTHING: MyFilmState = { rating: null, reaction: null, review: null };
+const NOTHING: MyFilmState = { rating: null, reaction: null, review: null, timesWatched: 0, lastWatchedOn: null };
 
 interface Local {
   key: string; // which film + user these changes belong to
@@ -103,6 +104,14 @@ export function useFilmActivity(movie: Movie) {
     patch({ mine: { ...base, review: null }, stats: { ...stats, reviewCount: Math.max(0, stats.reviewCount - 1) } });
   }
 
+  /** Add a diary entry (a rewatch if you logged it before). */
+  async function logWatch(watchedOn: string): Promise<void> {
+    const base = mine ?? NOTHING;
+    const entry = await postWatch(movie.id, watchedOn);
+    const last = base.lastWatchedOn && base.lastWatchedOn > entry.watchedOn ? base.lastWatchedOn : entry.watchedOn;
+    patch({ mine: { ...base, timesWatched: base.timesWatched + 1, lastWatchedOn: last } });
+  }
+
   return {
     signedIn: user !== null,
     username: user?.name ?? null,
@@ -114,6 +123,7 @@ export function useFilmActivity(movie: Movie) {
     react,
     saveReview,
     removeReview,
+    logWatch,
     askToSignIn: () => openAuth('login'),
   };
 }

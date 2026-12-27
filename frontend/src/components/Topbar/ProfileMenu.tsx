@@ -52,10 +52,11 @@ export function ProfileMenu() {
             transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
           >
             {user ? (
-              <div className="popover__who">
+              <NavLink to={`/u/${user.name}`} className="popover__who" role="menuitem" onClick={close}>
                 <strong>{user.name}</strong>
                 <small>{user.email}</small>
-              </div>
+                <small className="popover__who-link">Your public profile &amp; diary</small>
+              </NavLink>
             ) : (
               <div className="popover__auth">
                 <button type="button" className="btn btn--primary" onClick={() => startAuth('login')}>

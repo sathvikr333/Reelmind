@@ -23,4 +23,6 @@ export interface MyFilmState {
   rating: number | null;
   reaction: Reaction | null;
   review: Review | null;
+  timesWatched: number; // diary entries for this film
+  lastWatchedOn: string | null;
 }

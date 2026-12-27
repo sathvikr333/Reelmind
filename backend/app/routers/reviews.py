@@ -12,8 +12,6 @@ one index seek, as fast on page 5,000 as on page 1, and stable while new
 reviews arrive.
 """
 
-import base64
-import binascii
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -21,6 +19,7 @@ from sqlalchemy import Select, and_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app import pagination
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import Movie, Rating, Review, User
@@ -55,19 +54,6 @@ def to_out(row) -> ReviewOut:
     )
 
 
-def encode_cursor(review: Review) -> str:
-    raw = f"{review.created_at.isoformat()}|{review.id}"
-    return base64.urlsafe_b64encode(raw.encode()).decode()
-
-
-def decode_cursor(cursor: str) -> tuple[datetime, int]:
-    try:
-        created, review_id = base64.urlsafe_b64decode(cursor.encode()).decode().split("|")
-        return datetime.fromisoformat(created), int(review_id)
-    except (ValueError, binascii.Error, UnicodeDecodeError):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid cursor")
-
-
 def require_movie(db: Session, movie_id: int) -> Movie:
     movie = db.get(Movie, movie_id)
     if movie is None:
@@ -86,7 +72,7 @@ def list_reviews(
     movie = require_movie(db, movie_id)
     stmt = review_query().where(Review.movie_id == movie_id)
     if cursor:
-        created, review_id = decode_cursor(cursor)
+        created, review_id = pagination.decode(cursor, datetime, int)
         # Row comparison: "(created_at, id) comes before the cursor's" in the
         # newest-first order. id breaks ties between equal timestamps.
         stmt = stmt.where(tuple_(Review.created_at, Review.id) < tuple_(created, review_id))
@@ -96,7 +82,7 @@ def list_reviews(
     rows = rows[:limit]
     return ReviewPage(
         items=[to_out(row) for row in rows],
-        next_cursor=encode_cursor(rows[-1][0]) if more else None,
+        next_cursor=pagination.encode(rows[-1][0].created_at, rows[-1][0].id) if more else None,
         total=movie.review_count,  # trigger-maintained counter, no COUNT(*)
     )
 

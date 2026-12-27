@@ -62,6 +62,12 @@ const PATHS = {
     </>
   ),
   chart: <path d="M5 20v-8M12 20V5M19 20v-5" />,
+  calendar: (
+    <>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M8 3v4M16 3v4M4 10h16" />
+    </>
+  ),
   'arrow-right': <path d="M5 12h14M13 6l6 6-6 6" />,
   'chevron-left': <path d="m14.5 5.5-6.5 6.5 6.5 6.5" />,
   'chevron-right': <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />,

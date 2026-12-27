@@ -314,6 +314,22 @@
   overflow-wrap: anywhere;
 }
 
+a.popover__who {
+  margin-bottom: 4px;
+  border-radius: 10px;
+  transition: background-color 0.2s;
+}
+
+a.popover__who:hover,
+a.popover__who:focus-visible {
+  background: var(--c-surface-2);
+}
+
+.popover__who .popover__who-link {
+  margin-top: 4px;
+  color: var(--c-red);
+}
+
 .menu-link--button {
   width: 100%;
   border: 0;
