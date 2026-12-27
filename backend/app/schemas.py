@@ -6,11 +6,21 @@ the table can change without breaking clients, and no column (later: a user's
 password_hash) can reach the JSON by accident.
 """
 
+import unicodedata
 import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.models import (
     BIO_MAX,
@@ -20,6 +30,23 @@ from app.models import (
     GROUP_NOTE_MAX,
     REVIEW_MAX_LENGTH,
 )
+
+# Letters and symbols that draw nothing: a name made of these looks empty.
+_BLANK = set("\u115f\u1160\u2800\u3164\uffa0")
+# Invisible, but emoji and Indian and Persian scripts need them. Between plain
+# English letters they do nothing except make "ad|min" differ from "admin".
+_JOINERS = set("\u200c\u200d\ufe0e\ufe0f")
+
+
+def clean_name(value):
+    """Take out characters nobody can see. One that reverses the text after
+    it, or a zero-width space, lets a name imitate somebody else's."""
+    if not isinstance(value, str):
+        return value  # the type check that follows refuses it
+    value = " ".join(value.split())  # line breaks and tabs become spaces
+    value = "".join(c for c in value if c in _JOINERS or unicodedata.category(c) not in ("Cc", "Cf") and c != "\u034f")
+    value = "".join(c for i, c in enumerate(value) if c not in _JOINERS or (i and not value[i - 1].isascii()))
+    return value if any(c not in _BLANK and c not in _JOINERS and not c.isspace() for c in value) else ""
 
 
 def avatar_url(key: str | None) -> str | None:
@@ -83,6 +110,66 @@ class MoviePage(BaseModel):
     total: int  # films matching, across ALL pages (not just this one)
     limit: int
     offset: int
+
+
+class WatchProviderOut(BaseModel):
+    """One service a film can be watched on, e.g. Netflix."""
+
+    id: int  # TMDB's provider id
+    name: str
+    logo_path: str | None  # a TMDB image path
+
+
+class WatchProvidersOut(BaseModel):
+    """Where to watch one film in one country. Every key is always present."""
+
+    region: str  # two capital letters, e.g. "IN"
+    link: str | None  # TMDB's "watch" page for this film and country
+    stream: list[WatchProviderOut]  # included in a subscription
+    free: list[WatchProviderOut]
+    ads: list[WatchProviderOut]  # free with adverts
+    rent: list[WatchProviderOut]
+    buy: list[WatchProviderOut]
+    regions: list[str]  # countries we have providers for
+
+
+# ---------- people in films ----------
+
+
+class CastMemberOut(BaseModel):
+    person_id: int  # TMDB's person id: opens GET /people/{id}
+    name: str
+    character: str | None
+    profile_path: str | None  # a TMDB image path
+
+
+class FilmPersonOut(BaseModel):
+    """An actor's page. TMDB doesn't know everything: most can be null."""
+
+    id: int
+    name: str
+    known_for: str | None  # e.g. "Acting"
+    biography: str | None
+    birthday: date | None
+    deathday: date | None
+    place_of_birth: str | None
+    profile_path: str | None
+    films_total: int
+
+
+class PersonFilmOut(BaseModel):
+    tmdb_id: int
+    title: str
+    release_date: date | None
+    poster_path: str | None
+    vote_average: float | None
+    character: str | None  # several roles in one film: "Jekyll / Hyde"
+    movie: MovieOut | None  # our film; null when we couldn't save it, so no link
+
+
+class PersonFilmsPage(BaseModel):
+    items: list[PersonFilmOut]
+    next_cursor: str | None
 
 
 # ---------- accounts ----------
@@ -275,15 +362,31 @@ class DiaryPage(BaseModel):
 
 # ---------- profiles and stats ----------
 
-DisplayName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=DISPLAY_NAME_MAX)]
+DisplayName = Annotated[
+    str, BeforeValidator(clean_name), StringConstraints(strip_whitespace=True, max_length=DISPLAY_NAME_MAX)
+]
 Bio = Annotated[str, StringConstraints(strip_whitespace=True, max_length=BIO_MAX)]
 
 
 class ProfileEdit(BaseModel):
-    """PATCH: only the fields sent are changed; "" clears one."""
+    """PATCH: only the fields sent are changed; "" clears one (not the username)."""
 
+    username: Username | None = None
     display_name: DisplayName | None = None
     bio: Bio | None = None
+
+
+class UserRatingOut(BaseModel):
+    """A film someone rated, on their profile."""
+
+    rating: int
+    rated_at: datetime  # when they last changed it
+    movie: MovieBrief
+
+
+class UserRatingPage(BaseModel):
+    items: list[UserRatingOut]
+    next_cursor: str | None
 
 
 class ProfileCounts(BaseModel):
@@ -501,7 +604,11 @@ class RelationshipOut(BaseModel):
 
 # ---------- groups ----------
 
-GroupName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=GROUP_NAME_MAX)]
+GroupName = Annotated[
+    str,
+    BeforeValidator(clean_name),
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=GROUP_NAME_MAX),
+]
 GroupDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=GROUP_DESCRIPTION_MAX)]
 GroupNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=GROUP_NOTE_MAX)]
 Role = Literal["owner", "admin", "member"]

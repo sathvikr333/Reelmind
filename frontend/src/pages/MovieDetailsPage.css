@@ -231,10 +231,6 @@
   text-transform: uppercase;
 }
 
-.details__h2--cast {
-  margin-top: var(--space-7);
-}
-
 .details__overview p {
   max-width: 62ch;
   color: rgba(242, 238, 232, 0.82);

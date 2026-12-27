@@ -7,6 +7,7 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
+from app import ratelimit
 from app.main import app
 from app.storage import AVATAR_NAME, LocalStorage, get_storage, new_avatar_name
 from tests.helpers_tdd import auth, cheap_hashing, make_user  # noqa: F401
@@ -229,3 +230,38 @@ def test_local_storage_round_trip(tmp_path):
     storage.delete(name)
     assert storage.get(name) is None
     assert len({new_avatar_name() for _ in range(100)}) == 100
+
+
+@pytest.mark.parametrize("error", [TypeError("bad tag"), struct.error("short"), KeyError(1)])
+def test_whatever_pillow_trips_over_is_a_bad_picture_not_a_crash(client, db, store, alice, monkeypatch, error):
+    def damaged(_image, **_options):
+        raise error
+
+    monkeypatch.setattr("app.images.ImageOps.exif_transpose", damaged)
+    response = upload(client, alice, picture())
+    assert (response.status_code, response.json()["code"]) == (422, "bad_image")
+    assert store.files == {}
+
+
+def test_over_the_limit_the_body_is_not_even_read(client, db, store, alice, monkeypatch):
+    monkeypatch.setattr("app.routers.settings.UPLOADS", ratelimit.Limit("avatar:user", 0, 3600))
+    read = []
+
+    async def reading(_request):
+        read.append(1)
+        return b""
+
+    monkeypatch.setattr("starlette.requests.Request.body", reading)
+    assert upload(client, alice, picture()).status_code == 429
+    assert read == []
+
+
+def test_only_a_few_pictures_at_once_and_the_place_is_given_back(client, db, store, alice, monkeypatch):
+    for others in ({-1, -2, -3, -4}, {alice.id}):  # full, or a second one of your own
+        monkeypatch.setattr("app.routers.settings._uploading", others)
+        busy = upload(client, alice, picture())
+        assert (busy.status_code, busy.json()["code"], busy.headers["Retry-After"]) == (503, "busy", "5")
+    monkeypatch.setattr("app.routers.settings._uploading", set())
+    for data in (b"junk", b"junk", b"junk", b"junk", b"junk"):  # a refused one frees its place too
+        assert upload(client, alice, data).status_code == 422
+    assert upload(client, alice, picture()).status_code == 200

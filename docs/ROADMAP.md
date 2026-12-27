@@ -197,7 +197,7 @@ Cut in this order:
 
 ### Done: hardening and the social platform (Day 8 onwards)
 
-Built on the branch `feature/social-platform`. Not deployed yet.
+Deployed.
 
 - **Fixes from an architecture audit:** guest watchlists are never lost, an outage no longer signs people out, quick clicks can't arrive out of order, slow calls no longer hold database connections, login limits can't be dodged with a fake address.
 - **Running it safely:** request IDs, structured logs, consistent errors, backup and restore scripts, pinned packages, a check that models and migrations match, a content security policy.
@@ -206,9 +206,17 @@ Built on the branch `feature/social-platform`. Not deployed yet.
 - **Settings:** privacy, account and security, notifications, app preferences, profile pictures.
 - **Frontend tests** with Vitest.
 
+### Done: profiles, watching and actors (Day 9)
+
+- **Profile sections:** ratings, reviews and watchlist on every profile, and a changeable username.
+- **Where to watch**, per country.
+- **Cast photos and actor pages** with complete filmographies.
+- **Security review** with fixes and tests ([SECURITY.md](SECURITY.md)).
+- Signing out asks first.
+
 ### Next
 
-1. Deploy it: back up, set the new values in Render and Vercel, then follow the README.
+1. Deploy it.
 2. Turn on email, then profile picture storage.
 3. Ways to report people and groups, before inviting many strangers.
 4. Custom lists, likes on reviews.

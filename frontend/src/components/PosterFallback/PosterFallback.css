@@ -24,6 +24,18 @@
   color: var(--c-text-faint);
 }
 
+/* In a thumbnail (diary, reviews) only the title fits. */
+@container (max-width: 100px) {
+  .poster-fallback__mark,
+  .poster-fallback__year {
+    display: none;
+  }
+
+  .poster-fallback .poster-fallback__title {
+    font-size: 0.7rem;
+  }
+}
+
 .poster-fallback__title {
   font-family: var(--font-display);
   font-size: clamp(1.1rem, 16cqi, 3.4rem);

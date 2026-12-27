@@ -37,6 +37,9 @@ LINK_TRIES = ratelimit.Limit("email_link:ip", 30, 15 * 60)
 
 VERIFY_FOR = timedelta(hours=24)
 RESET_FOR = timedelta(minutes=30)
+# A second request this soon sends nothing: a new link cancels the last one,
+# so a stranger could otherwise keep cancelling the owner's.
+RESET_AGAIN_AFTER = timedelta(minutes=5)
 
 
 def confirm_password(db: Session, user: User, password: str) -> None:
@@ -230,6 +233,14 @@ def use_link(db: Session, raw: str, purpose: str) -> int:
     return user_id
 
 
+def recently_sent(db: Session, user_id: int) -> bool:
+    fresh = sessions.now() + RESET_FOR - RESET_AGAIN_AFTER
+    link = select(EmailToken.token_hash).where(
+        EmailToken.user_id == user_id, EmailToken.purpose == "reset", EmailToken.expires_at > fresh
+    )
+    return db.scalar(link.limit(1)) is not None
+
+
 def room_for_email(db: Session, pot: ratelimit.Limit) -> bool:
     return ratelimit.hit(db, pot, "total") <= pot.max_hits
 
@@ -271,6 +282,9 @@ def request_reset(body: ResetRequest, request: Request, tasks: BackgroundTasks, 
     user_id = db.scalar(select(User.id).where(User.email == body.email))
     if (
         user_id is not None
+        # Locked: two requests at once would both find nothing sent yet.
+        and sessions.lock_user(db, user_id)
+        and not recently_sent(db, user_id)
         # Over this limit: silently nothing. A 429 would reveal the account.
         and ratelimit.hit(db, EMAILS_PER_USER, str(user_id)) <= EMAILS_PER_USER.max_hits
         and room_for_email(db, RESET_TOTAL)

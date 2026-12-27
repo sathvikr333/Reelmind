@@ -2,6 +2,28 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+
+def require_tls(url: str) -> str:
+    """Across the internet the database connection must be encrypted. Left
+    out, sslmode means "prefer": anyone in between can refuse encryption and
+    read the password. Local servers, and names without a dot (another
+    container, the host's private network), are left alone."""
+    # Read by SQLAlchemy, which is what connects: another parser could see a
+    # different host in an unusual URL (a "#" in the password).
+    parsed = make_url(url)
+    # The host may also be given after the "?", where it wins.
+    hosts = [parsed.host, parsed.query.get("host"), parsed.query.get("hostaddr")]
+    # A dot or colon: a name on the internet, IPv4 or IPv6.
+    if not any(h and h not in ("127.0.0.1", "::1") and ("." in h or ":" in h) for h in map(str, filter(None, hosts))):
+        return url
+    mode = parsed.query.get("sslmode")
+    if mode in ("require", "verify-ca", "verify-full"):
+        return url
+    if mode == "disable":
+        raise ValueError("DATABASE_URL: sslmode=disable isn't allowed for a database on another computer")
+    return parsed.update_query_dict({"sslmode": "require"}).render_as_string(hide_password=False)
 
 
 class Settings(BaseSettings):
@@ -18,8 +40,8 @@ class Settings(BaseSettings):
         # those, which isn't installed: name psycopg (v3) explicitly.
         for prefix in ("postgres://", "postgresql://"):
             if url.startswith(prefix):
-                return "postgresql+psycopg://" + url.removeprefix(prefix)
-        return url
+                url = "postgresql+psycopg://" + url.removeprefix(prefix)
+        return require_tls(url)
 
     # Connections each API process keeps open to Postgres. Postgres allows
     # ~100 in total by default, so processes x (pool + overflow) must stay
@@ -110,6 +132,10 @@ class Settings(BaseSettings):
             self.s3_bucket and self.aws_endpoint_url_s3 and self.aws_access_key_id and self.aws_secret_access_key
         ):
             raise ValueError("STORAGE_BACKEND=s3 needs S3_BUCKET, AWS_ENDPOINT_URL_S3 and the AWS_* credentials")
+        if len(self.jwt_secret) < 32:
+            # Every token shows its signature: a short secret can be guessed
+            # offline, and whoever has it can sign in as anybody.
+            raise ValueError("JWT_SECRET must be at least 32 characters")
         if self.proxy_secret is not None and len(self.proxy_secret) < 32:
             raise ValueError("PROXY_SECRET must be at least 32 characters")
         return self

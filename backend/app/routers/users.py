@@ -7,14 +7,16 @@ allow-list of what can ever leave: no email, no ids.
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import case, distinct, exists, func, or_, select, tuple_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import pagination, ratelimit
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user
 from app.models import Block, Connection, DiaryEntry, Movie, Rating, Review, User, WatchlistItem
+from app.observability import security_event
 from app.people import find_person, open_section, pair, relationship
 from app.privacy import SECTIONS, blocked, can_see, share_a_connection
 from app.routers.movies import escape_like
@@ -30,6 +32,8 @@ from app.schemas import (
     ProfileOut,
     StatsOut,
     UserOut,
+    UserRatingOut,
+    UserRatingPage,
     UserReviewOut,
     UserReviewPage,
     avatar_url,
@@ -39,6 +43,8 @@ from app.stats import user_stats
 router = APIRouter(tags=["users"])
 
 SEARCHES = ratelimit.Limit("people_search:user", 120, 10 * 60)
+# Every link to a profile holds the username, so it shouldn't change all day.
+RENAMES = ratelimit.Limit("rename:user", 5, 24 * 60 * 60)
 DECLINED_COOLDOWN_DAYS = 30  # how long a declined person must wait before asking again
 
 
@@ -101,11 +107,40 @@ def search_people(
 
 @router.patch("/users/me", response_model=UserOut)
 def edit_profile(body: ProfileEdit, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Change your display name and/or bio. "" clears a field."""
-    for field in body.model_fields_set:  # only what the client actually sent
-        setattr(user, field, getattr(body, field) or None)
-    db.commit()
+    """Change your username, display name and/or bio. "" clears the last two.
+
+    There is no user id in the request: the row that changes is always the
+    caller's own. Fields that aren't in ProfileEdit are ignored."""
+    changes = {field: getattr(body, field) or None for field in body.model_fields_set}  # only what was sent
+    username = changes.pop("username", None)
+    if username and username != user.username:
+        rename(db, user, username)
+    for field, value in changes.items():
+        setattr(user, field, value)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        # Someone took the name in the same instant: the UNIQUE index decides.
+        db.rollback()
+        raise username_taken() from error
     return user
+
+
+def username_taken() -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, "That username is taken.")
+
+
+def rename(db: Session, user: User, username: str) -> None:
+    """Sessions survive this: tokens name the account by id. The caller commits."""
+    if ratelimit.hit(db, RENAMES, str(user.id)) > RENAMES.max_hits:
+        db.commit()
+        raise ratelimit.too_many(RENAMES)
+    # Compared ignoring case; only changing your own capitals is fine.
+    if db.scalar(select(User.id).where(func.lower(User.username) == username.lower(), User.id != user.id)):
+        db.commit()  # the try counts, or this would be a way to list usernames
+        raise username_taken()
+    user.username = username
+    security_event("username_changed", user_id=user.id)
 
 
 @router.get("/users/{username}", response_model=ProfileOut)
@@ -184,10 +219,38 @@ def user_reviews(
     )
 
 
+@router.get("/users/{username}/ratings", response_model=UserRatingPage)
+def user_ratings(
+    username: str,
+    limit: int = Query(24, ge=1, le=60),
+    cursor: str | None = None,
+    viewer: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """The films someone rated, most recently rated first."""
+    user = open_section(db, viewer, username, "ratings")
+    stmt = select(Rating, Movie).join(Movie, Movie.id == Rating.movie_id).where(Rating.user_id == user.id)
+    if cursor:
+        rated, rating_id = pagination.decode(cursor, datetime, int)
+        stmt = stmt.where(tuple_(Rating.updated_at, Rating.id) < tuple_(rated, rating_id))
+    rows = db.execute(stmt.order_by(Rating.updated_at.desc(), Rating.id.desc()).limit(limit + 1)).all()
+    more = len(rows) > limit
+    rows = rows[:limit]
+    last = rows[-1][0] if rows else None
+    return UserRatingPage(
+        items=[
+            UserRatingOut(rating=rating.rating, rated_at=rating.updated_at, movie=MovieBrief.model_validate(movie))
+            for rating, movie in rows
+        ],
+        next_cursor=pagination.encode(last.updated_at, last.id) if more and last else None,
+    )
+
+
 @router.get("/users/{username}/watchlist", response_model=list[MovieOut])
 def user_watchlist(
     username: str,
     limit: int = Query(60, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=100_000),
     viewer: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -199,6 +262,7 @@ def user_watchlist(
         .where(WatchlistItem.user_id == user.id)
         .order_by(WatchlistItem.added_at.desc(), WatchlistItem.id.desc())
         .limit(limit)
+        .offset(offset)
     ).all()
 
 

@@ -1,0 +1,112 @@
+/* A portrait with a fixed 2:3 shape: a missing or broken photo shows initials
+   in the same box, so nothing moves. Also used on the actor's own page. */
+.actor-photo {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+  background: var(--c-surface-2);
+  box-shadow: 0 0 0 1px var(--c-line);
+}
+
+.actor-photo .avatar {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(160deg, var(--c-surface-3), var(--c-surface-1));
+  color: var(--c-text-muted);
+  font-size: 2.4rem;
+  letter-spacing: 0.04em;
+}
+
+.cast-section {
+  margin-bottom: var(--space-8);
+}
+
+.cast-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: var(--space-5) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cast-grid__item {
+  min-width: 0;
+}
+
+.cast-card {
+  position: relative; /* keeps the hidden "as" inside the scrolling strip */
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-m);
+}
+
+.cast-card .actor-photo {
+  transition:
+    transform 0.35s var(--ease-out),
+    box-shadow 0.35s var(--ease-out);
+}
+
+.cast-card .avatar img {
+  transition: transform 0.8s var(--ease-out);
+}
+
+.cast-card__name {
+  margin-top: 10px;
+  font-size: 0.93rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  transition: color 0.25s;
+}
+
+.cast-card__role {
+  margin-top: 2px;
+  color: var(--c-text-muted);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cast-card:focus-visible .actor-photo {
+  box-shadow: 0 0 0 1px rgba(255, 49, 85, 0.65);
+}
+
+@media (hover: hover) {
+  .cast-card:hover .actor-photo {
+    box-shadow:
+      0 0 0 1px rgba(255, 49, 85, 0.65),
+      0 22px 30px -18px #000;
+    transform: translateY(-4px);
+  }
+
+  .cast-card:hover .avatar img {
+    transform: scale(1.05);
+  }
+
+  .cast-card:hover .cast-card__name {
+    color: var(--c-red);
+  }
+}
+
+/* Phones: one strip that scrolls sideways, so the cast doesn't push the
+   reviews four screens down. The padding keeps the focus ring visible. */
+@media (max-width: 520px) {
+  .cast-grid {
+    display: flex;
+    gap: var(--space-3);
+    margin-inline: -6px;
+    padding: 6px;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 6px;
+  }
+
+  .cast-grid__item {
+    flex: 0 0 116px;
+    scroll-snap-align: start;
+  }
+}

@@ -17,10 +17,11 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app import ratelimit
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import DiaryEntry, MovieReaction, Rating, Review, User
-from app.routers.reviews import require_movie, review_query, to_out
+from app.routers.reviews import CLICKS, require_movie, review_query, to_out
 from app.schemas import MovieStats, MyMovieState, RatingHistogram, RatingIn, ReactionIn
 
 router = APIRouter(tags=["ratings"])
@@ -36,6 +37,7 @@ def _stats(db: Session, movie_id: int) -> MovieStats:
 
 @router.put("/movies/{movie_id}/rating", response_model=MovieStats)
 def rate(movie_id: int, body: RatingIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    ratelimit.enforce(db, CLICKS, user.id)
     require_movie(db, movie_id)
     stmt = insert(Rating).values(user_id=user.id, movie_id=movie_id, rating=body.rating)
     db.execute(
@@ -53,6 +55,7 @@ def rate(movie_id: int, body: RatingIn, user: User = Depends(get_current_user), 
 
 @router.delete("/movies/{movie_id}/rating", response_model=MovieStats)
 def unrate(movie_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    ratelimit.enforce(db, CLICKS, user.id)
     require_movie(db, movie_id)
     db.execute(delete(Rating).where(Rating.user_id == user.id, Rating.movie_id == movie_id))
     db.commit()
@@ -61,6 +64,7 @@ def unrate(movie_id: int, user: User = Depends(get_current_user), db: Session = 
 
 @router.put("/movies/{movie_id}/reaction", response_model=MovieStats)
 def react(movie_id: int, body: ReactionIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    ratelimit.enforce(db, CLICKS, user.id)
     require_movie(db, movie_id)
     value = REACTION_VALUES[body.value]
     stmt = insert(MovieReaction).values(user_id=user.id, movie_id=movie_id, value=value)
@@ -77,6 +81,7 @@ def react(movie_id: int, body: ReactionIn, user: User = Depends(get_current_user
 
 @router.delete("/movies/{movie_id}/reaction", response_model=MovieStats)
 def unreact(movie_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    ratelimit.enforce(db, CLICKS, user.id)
     require_movie(db, movie_id)
     db.execute(delete(MovieReaction).where(MovieReaction.user_id == user.id, MovieReaction.movie_id == movie_id))
     db.commit()

@@ -16,30 +16,43 @@ class TTLCache:
     def __init__(self, max_items: int, clock=time.monotonic) -> None:
         self.max_items = max_items
         self._clock = clock
-        self._until: OrderedDict[Hashable, float] = OrderedDict()
+        self._items: OrderedDict[Hashable, tuple[float, object]] = OrderedDict()  # key -> (until, value)
         self._lock = threading.Lock()  # sync routes run in several threads
 
-    def add(self, key: Hashable, seconds: float) -> None:
+    def set(self, key: Hashable, value: object, seconds: float) -> None:
         with self._lock:
-            self._until[key] = self._clock() + seconds
-            self._until.move_to_end(key)
-            while len(self._until) > self.max_items:
-                self._until.popitem(last=False)
+            self._items[key] = (self._clock() + seconds, value)
+            self._items.move_to_end(key)
+            while len(self._items) > self.max_items:
+                self._items.popitem(last=False)
+
+    def add(self, key: Hashable, seconds: float) -> None:
+        """Remember the key only, for callers that just ask `key in cache`."""
+        self.set(key, None, seconds)
+
+    def _live(self, key: Hashable) -> tuple[float, object] | None:
+        """The entry if it hasn't expired. The caller holds the lock."""
+        item = self._items.get(key)
+        if item is None:
+            return None
+        if item[0] <= self._clock():
+            del self._items[key]
+            return None
+        self._items.move_to_end(key)
+        return item
+
+    def get(self, key: Hashable) -> object | None:
+        with self._lock:
+            item = self._live(key)
+            return None if item is None else item[1]
 
     def __contains__(self, key: Hashable) -> bool:
         with self._lock:
-            until = self._until.get(key)
-            if until is None:
-                return False
-            if until <= self._clock():
-                del self._until[key]
-                return False
-            self._until.move_to_end(key)
-            return True
+            return self._live(key) is not None
 
     def __len__(self) -> int:
-        return len(self._until)
+        return len(self._items)
 
     def clear(self) -> None:
         with self._lock:
-            self._until.clear()
+            self._items.clear()

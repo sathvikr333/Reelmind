@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import delete, func, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -63,6 +63,19 @@ def hit(db: Session, limit: Limit, subject: str) -> int:
     if random.random() < 0.01:  # noqa: S311 (not security: just "sometimes")
         db.execute(delete(RateLimitHit).where(RateLimitHit.window_start < func.now() - func.make_interval(0, 0, 0, 1)))
     return hits
+
+
+def count(db: Session, limit: Limit, subject: str) -> int:
+    """How many so far, without adding one."""
+    window = _window_start(limit.window_seconds, time.time())
+    return (
+        db.scalar(
+            select(RateLimitHit.hits).where(
+                RateLimitHit.key == f"{limit.name}:{subject}", RateLimitHit.window_start == window
+            )
+        )
+        or 0
+    )
 
 
 def refund(db: Session, limit: Limit, subject: str) -> None:

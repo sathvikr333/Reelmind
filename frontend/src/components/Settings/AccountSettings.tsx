@@ -181,8 +181,7 @@ function Devices() {
   const navigate = useNavigate();
   const sessions = useAsync(getSessions, []);
   const [ended, setEnded] = useState<string[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState('');
+  const [ending, setEnding] = useState<Session | null>(null); // the device we're asking about
   const [message, setMessage] = useState('');
   const [confirming, setConfirming] = useState(false);
   // Two devices can share a name: then the label also says when each signed in.
@@ -196,22 +195,13 @@ function Devices() {
     signOut();
   };
 
-  async function end(id: string, device: string, current: boolean) {
+  async function end({ id, device, current }: Session) {
     if (current) return leave(); // signing this device out is an ordinary log out
-    if (busy) return;
-    setBusy(id);
-    setError('');
     setMessage('');
-    try {
-      await endOneSession(id);
-      setEnded((list) => [...list, id]);
-      setMessage(`Signed out ${device}.`);
-      document.getElementById('devices-title')?.focus(); // the row is about to go
-    } catch (e) {
-      setError(sentence(e, 'Couldn’t sign that device out. Please try again.'));
-    } finally {
-      setBusy(null);
-    }
+    await endOneSession(id); // a failure is shown in the dialog
+    setEnded((list) => [...list, id]);
+    setMessage(`Signed out ${device}.`);
+    document.getElementById('devices-title')?.focus(); // the row is about to go
   }
 
   return (
@@ -242,11 +232,10 @@ function Devices() {
                 <button
                   type="button"
                   className="btn btn--ghost btn--small"
-                  aria-disabled={busy === s.id || undefined}
                   aria-label={label(s)}
-                  onClick={() => end(s.id, s.device, s.current)}
+                  onClick={() => setEnding(s)}
                 >
-                  {busy === s.id ? 'Signing out…' : 'Sign out'}
+                  Sign out
                 </button>
               </li>
             ))}
@@ -255,14 +244,24 @@ function Devices() {
       <p className="settings__ok" role="status">
         {message}
       </p>
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      )}
       <button type="button" className="btn btn--ghost" onClick={() => setConfirming(true)}>
         Log out everywhere
       </button>
+      <ConfirmDialog
+        open={ending !== null}
+        title={ending?.current ? 'Do you really want to sign out?' : `Do you really want to sign out ${ending?.device}?`}
+        confirmLabel="Sign out"
+        onClose={() => setEnding(null)}
+        onConfirm={async () => {
+          if (ending) await end(ending);
+        }}
+      >
+        <p>
+          {ending?.current
+            ? 'You’ll need your email and password to sign in again.'
+            : 'That device will need the email and password to sign in again.'}
+        </p>
+      </ConfirmDialog>
       <ConfirmDialog
         open={confirming}
         title="Log out everywhere?"

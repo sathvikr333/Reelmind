@@ -49,7 +49,7 @@ export function WatchlistPage() {
       {someFailed && <ErrorState message="Some films could not be loaded." onRetry={fetched.reload} />}
 
       {shown.length > 0 && (
-        <div className="watchlist__grid">
+        <div className="film-grid">
           {shown.map((movie) => (
             <MovieCard key={movie.id} movie={movie} />
           ))}

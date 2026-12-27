@@ -5,6 +5,7 @@ import { useAuth } from '../../context/authContext';
 import { useWatchlist } from '../../context/watchlistContext';
 import { useDismiss } from '../../hooks/useDismiss';
 import { Avatar } from '../Avatar/Avatar';
+import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import { Icon, type IconName } from '../Icon';
 
 const ITEMS: { to: string; label: string; icon: IconName }[] = [
@@ -21,16 +22,18 @@ export function ProfileMenu() {
   const { ids } = useWatchlist();
   const { user, reconnecting, openAuth, signOut } = useAuth();
   const [open, setOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(rootRef, open, close);
 
-  function startAuth(mode: 'login' | 'signup') {
+  /** Close the menu and open a dialog instead. */
+  function swapFor(openDialog: () => void) {
     close();
     // The menu item is about to disappear: the dialog returns focus here.
     buttonRef.current?.focus();
-    openAuth(mode);
+    openDialog();
   }
 
   return (
@@ -65,10 +68,10 @@ export function ProfileMenu() {
               <p className="popover__who">Reconnecting to your account…</p>
             ) : (
               <div className="popover__auth">
-                <button type="button" className="btn btn--primary" onClick={() => startAuth('login')}>
+                <button type="button" className="btn btn--primary" onClick={() => swapFor(() => openAuth('login'))}>
                   Log in
                 </button>
-                <button type="button" className="btn btn--ghost" onClick={() => startAuth('signup')}>
+                <button type="button" className="btn btn--ghost" onClick={() => swapFor(() => openAuth('signup'))}>
                   Sign up
                 </button>
               </div>
@@ -84,10 +87,7 @@ export function ProfileMenu() {
               <button
                 type="button"
                 className="menu-link menu-link--button"
-                onClick={() => {
-                  signOut();
-                  close();
-                }}
+                onClick={() => swapFor(() => setLeaving(true))}
               >
                 <Icon name="close" />
                 <span>Sign out</span>
@@ -96,6 +96,15 @@ export function ProfileMenu() {
           </motion.div>
         )}
       </AnimatePresence>
+      <ConfirmDialog
+        open={leaving}
+        title="Do you really want to sign out?"
+        confirmLabel="Sign out"
+        onClose={() => setLeaving(false)}
+        onConfirm={async () => signOut()}
+      >
+        <p>You’ll need your email and password to sign in again.</p>
+      </ConfirmDialog>
     </div>
   );
 }

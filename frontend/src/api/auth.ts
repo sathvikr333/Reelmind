@@ -21,6 +21,12 @@ import {
 } from './client';
 import { announce } from './tabs';
 
+// "The server has not confirmed the last sign-out yet." The session cookie is
+// invisible to this code, so only the server can really end it. If it can't be
+// reached, we remember to ask again: otherwise the next person at this
+// computer would still have a working session in the browser.
+const SIGN_OUT_PENDING = 'reelmind.signOutPending';
+
 export interface SessionUser {
   id: number;
   name: string; // the username, shown in the menu
@@ -46,7 +52,13 @@ export function toSessionUser(user: AuthResponse['user']): SessionUser {
 
 /** Sign-in, sign-up and a new password all change the cookie, so they wait for any refresh. */
 export async function startAt(path: string, body: object): Promise<SessionUser> {
-  const session = await withRefreshLock(() => apiRequest<AuthResponse>(path, { method: 'POST', body }));
+  const session = await withRefreshLock(async () => {
+    const answer = await apiRequest<AuthResponse>(path, { method: 'POST', body });
+    // The new cookie replaced the old one. Forgotten while still holding the
+    // lock, so a waiting finishSignOut() can't end this new session.
+    localStorage.removeItem(SIGN_OUT_PENDING);
+    return answer;
+  });
   startSession(session.access_token, session.user.id);
   localStorage.setItem(SESSION_HINT, '1');
   announce({ type: 'signed-in', userId: session.user.id });
@@ -87,10 +99,23 @@ export async function register(username: string, email: string, password: string
 export async function logout(): Promise<void> {
   endSession(); // forget the token right away, even if the request fails
   localStorage.removeItem(SESSION_HINT);
+  localStorage.setItem(SIGN_OUT_PENDING, '1');
   announce({ type: 'signed-out' });
+  await finishSignOut();
+}
+
+/** Tell the server about a sign-out it hasn't confirmed. Does nothing if
+    there is none; tried again on the next start and when back online. */
+export async function finishSignOut(): Promise<void> {
+  if (localStorage.getItem(SIGN_OUT_PENDING) === null) return;
   try {
-    await withRefreshLock(() => apiRequest<void>('/auth/logout', { method: 'POST' }));
+    await withRefreshLock(async () => {
+      // Someone may have signed in again while we waited for the lock.
+      if (localStorage.getItem(SIGN_OUT_PENDING) === null) return;
+      await apiRequest<void>('/auth/logout', { method: 'POST', keepalive: true });
+      localStorage.removeItem(SIGN_OUT_PENDING);
+    });
   } catch {
-    // Already logged out or offline: the local sign-out still happened.
+    // Unreachable: signed out here already, and the note stays for later.
   }
 }

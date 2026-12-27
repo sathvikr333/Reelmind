@@ -8,7 +8,9 @@ affect each other.
 
 import os
 import re
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -19,7 +21,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from app import catalog_fill
+from app import catalog_fill, people_info, ratelimit, watch_providers
 from app.config import settings
 from app.database import get_db
 from app.main import app
@@ -73,15 +75,33 @@ def db(engine):
     connection.close()
 
 
+@pytest.fixture(autouse=True)
+def frozen_clock(monkeypatch):
+    """Fixed windows: without this a test could straddle two of them."""
+    now = time.time()
+    monkeypatch.setattr(ratelimit, "time", SimpleNamespace(time=lambda: now))
+
+
 class FakeTMDB:
     """Stands in for app.tmdb.TMDBClient: no network, answers from dicts.
 
     search_results: {query: [summary, ...]}; details_by_id: {tmdb_id: details}.
     `calls` records every request, so tests can check what was asked."""
 
-    def __init__(self, search_results=None, details_by_id=None, fail=False):
+    def __init__(
+        self,
+        search_results=None,
+        details_by_id=None,
+        fail=False,
+        providers_by_id=None,
+        credits_by_id=None,
+        people_by_id=None,
+    ):
         self.search_results = search_results or {}
         self.details_by_id = details_by_id or {}
+        self.providers_by_id = providers_by_id or {}
+        self.credits_by_id = credits_by_id or {}
+        self.people_by_id = people_by_id or {}
         self.fail = fail
         self.calls: list[tuple] = []
 
@@ -97,10 +117,29 @@ class FakeTMDB:
     def details(self, tmdb_id):
         self.calls.append(("details", tmdb_id))
         self._maybe_fail()
-        if tmdb_id not in self.details_by_id:
+        return self._film(self.details_by_id, tmdb_id)
+
+    def watch_providers(self, tmdb_id):
+        self.calls.append(("watch_providers", tmdb_id))
+        self._maybe_fail()
+        return self._film(self.providers_by_id, tmdb_id)
+
+    def movie_credits(self, tmdb_id):
+        self.calls.append(("movie_credits", tmdb_id))
+        self._maybe_fail()
+        return self._film(self.credits_by_id, tmdb_id)
+
+    def person(self, person_id):
+        self.calls.append(("person", person_id))
+        self._maybe_fail()
+        return self._film(self.people_by_id, person_id)
+
+    def _film(self, films, tmdb_id):
+        """A film the fake doesn't know is a 404, like on TMDB."""
+        if tmdb_id not in films:
             response = httpx.Response(404, request=httpx.Request("GET", f"https://tmdb/movie/{tmdb_id}"))
             raise httpx.HTTPStatusError("404", request=response.request, response=response)
-        return self.details_by_id[tmdb_id]
+        return films[tmdb_id]
 
 
 @pytest.fixture
@@ -120,5 +159,7 @@ def client(db, tmdb):
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_tmdb] = lambda: tmdb
     catalog_fill.reset()  # each test starts uncached
+    watch_providers.reset()
+    people_info.reset()
     yield TestClient(app)
     app.dependency_overrides.clear()

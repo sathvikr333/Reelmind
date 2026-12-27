@@ -2,8 +2,9 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { finishSignOut, login } from '../api/auth';
 import { endSession } from '../api/client';
-import { authBody } from '../test/fixtures';
+import { authBody, deferred } from '../test/fixtures';
 import { renderApp } from '../test/render';
 import { API, server } from '../test/server';
 import { useAuth } from './authContext';
@@ -63,6 +64,76 @@ describe('session on app start', () => {
     renderApp(<Who />);
     expect(await screen.findByText('guest')).toBeInTheDocument();
     expect(screen.queryByText(/reconnecting/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('a sign-out the server did not hear about', () => {
+  const PENDING = 'reelmind.signOutPending';
+
+  it('is finished later, when the browser is back online', async () => {
+    hint();
+    let calls = 0;
+    server.use(
+      http.post(`${API}/auth/refresh`, () => HttpResponse.json(authBody())),
+      http.get(`${API}/me/watchlist`, () => HttpResponse.json([])),
+      http.post(`${API}/auth/logout`, () => (calls++, HttpResponse.error())),
+    );
+    renderApp(<Who />);
+    await screen.findByText('ada');
+    await userEvent.click(screen.getByRole('button', { name: 'out' }));
+    expect(screen.getByText('guest')).toBeInTheDocument(); // here at once
+    await waitFor(() => expect(calls).toBe(1));
+    expect(localStorage.getItem(PENDING)).toBe('1');
+
+    server.use(http.post(`${API}/auth/logout`, () => new HttpResponse(null, { status: 204 })));
+    act(() => void window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(localStorage.getItem(PENDING)).toBeNull());
+  });
+
+  it('is finished on the next visit, without restoring the session', async () => {
+    localStorage.setItem(PENDING, '1');
+    const asked: string[] = [];
+    server.use(
+      http.post(`${API}/auth/:what`, ({ params }) => {
+        asked.push(String(params.what));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderApp(<Who />);
+    await waitFor(() => expect(localStorage.getItem(PENDING)).toBeNull());
+    expect(asked).toEqual(['logout']);
+    expect(screen.getByText('guest')).toBeInTheDocument();
+  });
+
+  it('is dropped if someone signed in while it was waiting its turn', async () => {
+    localStorage.setItem(PENDING, '1');
+    const turn = deferred();
+    // jsdom has no Web Locks: a stand-in that lets go when we say so.
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      locks: { request: (_name: string, run: () => Promise<unknown>) => turn.promise.then(run) },
+    });
+    let logouts = 0;
+    server.use(http.post(`${API}/auth/logout`, () => (logouts++, new HttpResponse(null, { status: 204 }))));
+    const finishing = finishSignOut();
+    localStorage.removeItem(PENDING); // what a sign-in does
+    turn.resolve();
+    await finishing;
+    vi.unstubAllGlobals();
+    expect(logouts).toBe(0);
+  });
+
+  it('is forgotten after signing in again, so the new session is not ended', async () => {
+    localStorage.setItem(PENDING, '1');
+    let logouts = 0;
+    server.use(
+      http.post(`${API}/auth/login`, () => HttpResponse.json(authBody())),
+      http.post(`${API}/auth/logout`, () => (logouts++, new HttpResponse(null, { status: 204 }))),
+    );
+    await login('ada@example.com', 'a long password');
+    await finishSignOut();
+    expect(localStorage.getItem(PENDING)).toBeNull();
+    expect(logouts).toBe(0);
   });
 });
 

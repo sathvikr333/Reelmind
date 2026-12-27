@@ -45,6 +45,12 @@ export interface DiaryEntry {
   film: FilmBrief;
 }
 
+export interface UserRating {
+  rating: number; // 1-10
+  ratedOn: string; // ISO date-time
+  film: FilmBrief;
+}
+
 export interface UserReview {
   id: number;
   body: string;

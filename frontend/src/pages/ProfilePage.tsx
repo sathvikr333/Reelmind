@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { SessionUser } from '../api/auth';
-import { getProfile, updateProfile } from '../api/users';
+import { getProfile, ProfileError, updateProfile } from '../api/users';
 import { AvatarEditor } from '../components/AvatarEditor/AvatarEditor';
 import { ErrorState } from '../components/ErrorState/ErrorState';
 import { WakingNotice } from '../components/ErrorState/WakingNotice';
@@ -15,9 +15,12 @@ import './ProfilePage.css';
 // Same limits as backend/app/models.py (DISPLAY_NAME_MAX, BIO_MAX).
 const DISPLAY_NAME_MAX = 50;
 const BIO_MAX = 300;
+// Same rule as Username in backend/app/schemas.py.
+const USERNAME_MAX = 30;
+const USERNAME = /^[A-Za-z0-9_]{3,30}$/;
 
 /*
-  Your public profile: photo, display name and bio, saved on the server and
+  Your public profile: photo, username, display name and bio, saved on the server and
   shown on /u/<username>. Account and viewing settings live in /settings.
 */
 export function ProfilePage() {
@@ -48,8 +51,10 @@ export function ProfilePage() {
 }
 
 function ProfileLoader({ user }: { user: SessionUser }) {
-  const profile = useAsync(() => getProfile(user.name), [user.name]);
-  if (profile.status !== 'success') {
+  // By id: saving a new username must not load everything again and throw
+  // away what you are typing.
+  const profile = useAsync(() => getProfile(user.name), [user.id]);
+  if (profile.status !== 'success' || !profile.data) {
     return (
       <section className="page profile" aria-busy={profile.status === 'loading'}>
         <PageHeader eyebrow="Profile" title="Your details" />
@@ -62,11 +67,14 @@ function ProfileLoader({ user }: { user: SessionUser }) {
       </section>
     );
   }
-  const data = profile.data;
-  return <ProfileForm user={user} initial={{ displayName: data?.displayName ?? '', bio: data?.bio ?? '' }} />;
+  const { displayName, bio } = profile.data;
+  return (
+    <ProfileForm user={user} initial={{ username: user.name, displayName: displayName ?? '', bio: bio ?? '' }} />
+  );
 }
 
 interface PublicFields {
+  username: string;
   displayName: string;
   bio: string;
 }
@@ -76,40 +84,58 @@ function ProfileForm({ user, initial }: { user: SessionUser; initial: PublicFiel
   const [draft, setDraft] = useState<PublicFields>(initial);
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ProfileError | null>(null);
+  const usernameInput = useRef<HTMLInputElement>(null);
   const { updateUser } = useAuth();
 
-  const dirty = draft.displayName.trim() !== saved.displayName || draft.bio.trim() !== saved.bio;
+  const dirty =
+    draft.username.trim() !== saved.username ||
+    draft.displayName.trim() !== saved.displayName ||
+    draft.bio.trim() !== saved.bio;
 
   function update<K extends keyof PublicFields>(key: K, value: string) {
     setDraft((d) => ({ ...d, [key]: value }));
     setJustSaved(false);
+    if (key === 'username' && error?.field === 'username') setError(null);
+  }
+
+  function fail(problem: ProfileError) {
+    setError(problem);
+    if (problem.field === 'username') usernameInput.current?.focus();
   }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (saving || !dirty) return;
     const sent = draft;
-    const next = { displayName: draft.displayName.trim(), bio: draft.bio.trim() };
+    const next = { username: draft.username.trim(), displayName: draft.displayName.trim(), bio: draft.bio.trim() };
+    if (next.username !== saved.username && !USERNAME.test(next.username)) {
+      fail(new ProfileError('Use 3 to 30 letters, digits or underscores.', 'username'));
+      return;
+    }
     setSaving(true);
     setJustSaved(false);
-    setError('');
+    setError(null);
     try {
       // Only the fields that changed are sent (PATCH semantics).
-      await updateProfile({
+      const me = await updateProfile({
+        ...(next.username !== saved.username && { username: next.username }),
         ...(next.displayName !== saved.displayName && { displayName: next.displayName }),
         ...(next.bio !== saved.bio && { bio: next.bio }),
       });
-      updateUser({ displayName: next.displayName || null }); // the header changes at once
+      updateUser(me); // the header and every link to you change at once
+      next.username = me.name;
+      next.displayName = me.displayName ?? '';
       setSaved(next);
       // Tidy up what was sent, but keep anything typed while it was saving.
       setDraft((d) => ({
+        username: d.username === sent.username ? next.username : d.username,
         displayName: d.displayName === sent.displayName ? next.displayName : d.displayName,
         bio: d.bio === sent.bio ? next.bio : d.bio,
       }));
       setJustSaved(true);
-    } catch {
-      setError('Could not save. Check your connection and try again.');
+    } catch (problem) {
+      fail(problem instanceof ProfileError ? problem : new ProfileError('Could not save. Please try again.'));
     } finally {
       setSaving(false);
     }
@@ -135,6 +161,28 @@ function ProfileForm({ user, initial }: { user: SessionUser; initial: PublicFiel
         <form onSubmit={handleSubmit} noValidate>
           <fieldset className="card-panel">
             <legend>Public profile</legend>
+
+            <div className="field">
+              <span>
+                <label htmlFor="username">Username</label>
+              </span>
+              <input
+                ref={usernameInput}
+                id="username"
+                value={draft.username}
+                maxLength={USERNAME_MAX}
+                onChange={(e) => update('username', e.target.value)}
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-invalid={error?.field === 'username' || undefined}
+                aria-describedby={error?.field === 'username' ? 'username-hint profile-error' : 'username-hint'}
+              />
+              <small id="username-hint">
+                Your profile’s address: /u/{draft.username.trim() || user.name}. Old links to your profile stop working
+                when you change it.
+              </small>
+            </div>
 
             <div className="field">
               <span>
@@ -183,7 +231,7 @@ function ProfileForm({ user, initial }: { user: SessionUser; initial: PublicFiel
                 onClick={() => {
                   if (!dirty || saving) return;
                   setDraft(saved);
-                  setError('');
+                  setError(null);
                 }}
               >
                 Discard
@@ -197,8 +245,8 @@ function ProfileForm({ user, initial }: { user: SessionUser; initial: PublicFiel
               </span>
             </div>
             {error && (
-              <p className="profile__error" role="alert">
-                {error}
+              <p id="profile-error" className="profile__error" role="alert">
+                {error.message}
               </p>
             )}
           </fieldset>

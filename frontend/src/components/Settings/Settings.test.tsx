@@ -175,9 +175,28 @@ describe('account and security', () => {
     );
     open('account');
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out Safari on iPhone' }));
+    const dialog = screen.getByRole('dialog', { name: 'Do you really want to sign out Safari on iPhone?' });
+    expect(ended).toBe(''); // nothing happens before the answer
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByText('Signed out Safari on iPhone.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign out Safari on iPhone' })).not.toBeInTheDocument();
     expect(ended).toBe('b');
+  });
+
+  it('a device that could not be signed out stays listed, and the dialog says why', async () => {
+    server.use(
+      http.get(`${API}/auth/sessions`, () =>
+        HttpResponse.json([
+          { id: 'b', device: 'Safari on iPhone', current: false, started_at: '2026-01-01T00:00:00Z', last_active_at: '2026-01-02T00:00:00Z' },
+        ]),
+      ),
+      http.delete(`${API}/auth/sessions/:id`, () => new HttpResponse(null, { status: 500 })),
+    );
+    open('account');
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out Safari on iPhone' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign out' }));
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent(/please try again/i);
+    expect(screen.getByRole('button', { name: 'Sign out Safari on iPhone' })).toBeInTheDocument();
   });
 
   it('log out everywhere signs you out here too', async () => {

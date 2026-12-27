@@ -36,7 +36,7 @@ from app.notifications import forget, notify
 from app.people import find_person_locked, pair
 from app.privacy import blocked, not_blocked, visible
 from app.routers.movies import escape_like
-from app.routers.reviews import require_movie
+from app.routers.reviews import CLICKS, require_movie
 from app.schemas import (
     GroupEdit,
     GroupEventOut,
@@ -64,6 +64,9 @@ CREATE = ratelimit.Limit("group_create:user", 10, 24 * 60 * 60)
 INVITE = ratelimit.Limit("group_invite:user", 100, 24 * 60 * 60)
 JOIN = ratelimit.Limit("group_join:user", 30, 60 * 60)
 SHARE = ratelimit.Limit("group_share:user", 200, 60 * 60)
+# Announcing is stricter than sharing: every announcement writes one row for
+# each of up to 200 members. Above this, films are still added, quietly.
+ANNOUNCE = ratelimit.Limit("group_announce:user", 20, 60 * 60)
 
 # ---------- group cards ----------
 
@@ -213,6 +216,9 @@ def join_group(group_id: int, user: User = Depends(get_current_user), db: Sessio
             return one_card(db, group_id, user)  # already in: a repeated click
         raise not_found()
     if db.get(GroupMember, (group_id, user.id)) is None:
+        owner = select(GroupMember.user_id).where(GroupMember.group_id == group_id, GroupMember.role == "owner")
+        if not invited and db.scalar(select(blocked(user.id, owner.scalar_subquery()))):
+            raise not_found()  # the list of public groups hides it from them too
         ban = db.get(GroupBan, (group_id, user.id))
         if ban and not invited:
             raise ApiError(
@@ -559,6 +565,9 @@ def share_film(
     )
     if news and db.scalar(told.limit(1)):
         news = None
+    quiet = bool(news) and ratelimit.hit(db, ANNOUNCE, f"{user.id}:{group_id}") > ANNOUNCE.max_hits
+    if quiet:
+        everyone = []
     if news == "recommended":
         db.add(GroupEvent(group_id=group_id, actor_id=user.id, kind="recommended", movie_id=movie.id))
         notify(db, everyone, "group_recommendation", user, group_id=group_id, movie_id=movie.id)
@@ -604,6 +613,7 @@ def vote(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    ratelimit.enforce(db, CLICKS, user.id)
     membership(db, group_id, user, lock=True)  # locked: they may be being removed right now
     stmt = insert(GroupMovieVote).values(
         group_movie_id=shared_film_id(db, group_id, movie_id),
@@ -619,6 +629,7 @@ def vote(
 
 @router.delete("/groups/{group_id}/movies/{movie_id}/vote", response_model=GroupMovieOut)
 def unvote(group_id: int, movie_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    ratelimit.enforce(db, CLICKS, user.id)
     membership(db, group_id, user)
     film_id = shared_film_id(db, group_id, movie_id)
     db.execute(

@@ -20,7 +20,9 @@ def make(**overrides):
 def test_host_style_database_urls_get_the_psycopg_driver(given):
     # Render and most hosts give "postgres://"; SQLAlchemy would then look
     # for psycopg2, which isn't installed.
-    assert make(database_url=given).database_url == "postgresql+psycopg://u:p@db.example.com:5432/reelmind"
+    assert (
+        make(database_url=given).database_url == "postgresql+psycopg://u:p@db.example.com:5432/reelmind?sslmode=require"
+    )
 
 
 def test_an_explicit_driver_is_left_alone():
@@ -53,5 +55,37 @@ def test_cookie_path_and_samesite_follow_the_settings(client, monkeypatch):
     cookie = client.post("/auth/register", json=body).headers["set-cookie"].lower()
     assert "path=/api/auth" in cookie and "samesite=strict" in cookie
 
-    cleared = client.post("/auth/logout").headers["set-cookie"].lower()
+    # Sent by hand: the test client asks for /auth/..., outside the cookie's path.
+    value = cookie.split(";")[0]
+    cleared = client.post("/auth/logout", headers={"Cookie": value}).headers["set-cookie"].lower()
     assert "path=/api/auth" in cleared and "max-age=0" in cleared
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ("u:p@db.example.com/x?sslmode=prefer", "u:p@db.example.com/x?sslmode=require"),
+        ("u:p@db.example.com/x?sslmode=verify-full&a=b", "u:p@db.example.com/x?sslmode=verify-full&a=b"),
+        ("u:p@localhost:5432/x", "u:p@localhost:5432/x"),
+        ("u:p@127.0.0.1/x", "u:p@127.0.0.1/x"),
+        ("u:p@postgres/x", "u:p@postgres/x"),  # another container
+        ("u:p@[::1]/x", "u:p@[::1]/x"),
+        ("u:p@/x?host=db.example.com", "u:p@/x?host=db.example.com&sslmode=require"),
+        ("u:p@[2001:db8::1]/x", "u:p@[2001:db8::1]/x?sslmode=require"),
+        ("u:p%40s@db.example.com/x", "u:p%40s@db.example.com/x?sslmode=require"),
+    ],
+)
+def test_a_remote_database_must_use_encryption(given, expected):
+    assert make(database_url=f"postgresql://{given}").database_url == f"postgresql+psycopg://{expected}"
+
+
+@pytest.mark.parametrize("password", ["p", "pa#ss", "pa?ss"])
+def test_switching_encryption_off_for_a_remote_database_is_refused(password):
+    with pytest.raises(ValidationError, match="sslmode=disable"):
+        make(database_url=f"postgresql://u:{password}@db.example.com/x?sslmode=disable")
+
+
+def test_a_short_jwt_secret_is_refused():
+    with pytest.raises(ValidationError, match="JWT_SECRET"):
+        make(jwt_secret="x" * 31)
+    assert make(jwt_secret="x" * 32)

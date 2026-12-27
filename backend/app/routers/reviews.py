@@ -31,6 +31,8 @@ router = APIRouter(tags=["reviews"])
 MAX_PAGE = 50
 # Far more than anyone types by hand; stops a script filling the database.
 WRITES = ratelimit.Limit("write:user", 300, 60 * 60)
+# The same for one-click actions: ratings, thumbs, the watchlist, votes.
+CLICKS = ratelimit.Limit("click:user", 1000, 60 * 60)
 
 
 def review_query(viewer: User | None) -> Select:

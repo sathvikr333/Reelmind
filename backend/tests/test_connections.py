@@ -215,11 +215,31 @@ def test_unblock_restores_visibility_but_not_the_connection(client, db, alice, b
     assert ask(client, bob, alice).status_code == 200
 
 
-def test_trying_to_block_someone_does_not_reveal_that_they_blocked_you(client, db, alice, bob):
+def test_you_can_block_someone_who_blocked_you_first(client, db, alice, bob):
     assert block(client, alice, bob).status_code == 204
-    assert block(client, alice, bob).status_code == 204  # repeating is fine
-    assert block(client, bob, alice).status_code == 404  # like a name nobody has
-    assert client.get("/me/blocks", headers=auth(bob)).json() == []
+    assert block(client, bob, alice).status_code == 204
+    assert [p["username"] for p in client.get("/me/blocks", headers=auth(bob)).json()] == ["alice"]
+    # Her name and picture stay hidden: she blocked him.
+    alice.display_name = "Alice L."
+    db.commit()
+    assert client.get("/me/blocks", headers=auth(bob)).json()[0]["display_name"] is None
+    # Alice changing her mind must not reopen contact: bob's block still holds.
+    assert client.delete("/me/blocks/bob", headers=auth(alice)).status_code == 204
+    assert ask(client, alice, bob).status_code == 404
+    assert client.put("/me/blocks/nobody_here", headers=auth(bob)).status_code == 404
+
+
+def test_removing_a_connection_ends_open_group_invitations(client, db, alice, bob):
+    connect(db, alice, bob)
+    group = Group(name="Club", visibility="private")
+    db.add(group)
+    db.flush()
+    db.add(GroupMember(group_id=group.id, user_id=alice.id, role="owner"))
+    db.commit()
+    invited = client.post(f"/groups/{group.id}/invitations", json={"username": "bob"}, headers=auth(alice))
+    assert invited.status_code == 204
+    assert end(client, alice, bob).status_code == 200
+    assert client.post(f"/groups/{group.id}/join", headers=auth(bob)).status_code == 404
 
 
 def test_block_and_unblock_does_not_reset_a_declined_request(client, db, alice, bob):

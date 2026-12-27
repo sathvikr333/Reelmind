@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Response
-from sqlalchemy import ScalarSelect, delete, select, update
+from sqlalchemy import ScalarSelect, delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -21,6 +21,14 @@ REFRESH_COOKIE = "rm_refresh"
 # Rotation renews the 30 days each time, so an active session would never
 # end. After this long you sign in again, whatever happens.
 MAX_SESSION_AGE = timedelta(days=180)
+# Signing in once more ends the oldest: nobody uses this many devices.
+MAX_SESSIONS = 20
+# Used-up tokens are kept to recognise a stolen copy. One is only forgotten
+# when it is BOTH old and followed by this many: by count alone, a thief could
+# renew quickly until the token the owner still holds is gone, and the owner's
+# next visit would raise no alarm. (REFRESHES in auth.py bounds the rows.)
+USED_TOKENS_KEPT = 100
+USED_TOKENS_FOR = timedelta(days=7)
 
 
 def now() -> datetime:
@@ -75,9 +83,8 @@ def start(
             expires_at=min(now() + timedelta(days=settings.refresh_token_days), started_at + MAX_SESSION_AGE),
         )
     )
-    # Housekeeping: expired tokens are refused anyway. Used-up ones that have
-    # not expired must stay, or a stolen copy could no longer be recognised.
-    db.execute(delete(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.expires_at < now()))
+    db.flush()
+    tidy(db, user.id, session_id)
     # Built BEFORE the commit, while the user row is still locked. Afterwards
     # a waiting "log out everywhere" could raise token_version, and this old
     # session would be handed a token with the new version.
@@ -90,6 +97,35 @@ def start(
     set_refresh_cookie(response, raw)
     response.headers["Cache-Control"] = "no-store"  # the body holds a token
     return answer
+
+
+def tidy(db: Session, user_id: int, renewed: uuid.UUID | None) -> None:
+    """Keep the number of rows per account bounded, whatever it does."""
+    mine = RefreshToken.user_id == user_id
+    live = RefreshToken.revoked_at.is_(None)
+    if renewed is None:
+        newest = (
+            select(RefreshToken.id)
+            .where(mine, live, RefreshToken.expires_at > now())
+            .order_by(RefreshToken.id.desc())
+            .limit(MAX_SESSIONS)
+        )
+        db.execute(update(RefreshToken).where(mine, live, RefreshToken.id.not_in(newest)).values(revoked_at=now()))
+    else:
+        used = (
+            select(RefreshToken.id)
+            .where(mine, RefreshToken.session_id == renewed)
+            .order_by(RefreshToken.id.desc())
+            .offset(USED_TOKENS_KEPT)
+        )
+        old = RefreshToken.created_at < now() - USED_TOKENS_FOR
+        db.execute(delete(RefreshToken).where(RefreshToken.id.in_(used), old))
+    # Expired tokens are refused anyway, and so is every token of a session
+    # that is over: neither needs its row to be recognised.
+    living = select(RefreshToken.session_id).where(mine, live)
+    db.execute(
+        delete(RefreshToken).where(mine, or_(RefreshToken.expires_at < now(), RefreshToken.session_id.not_in(living)))
+    )
 
 
 def lock_user(db: Session, user_id: int | ScalarSelect) -> User | None:

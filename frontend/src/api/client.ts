@@ -209,9 +209,11 @@ interface RequestOptions {
   params?: Params;
   /** Sent as JSON; a Blob (a picture) is sent as it is. */
   body?: unknown;
+  /** Let the browser finish sending it even if the page is closed. */
+  keepalive?: boolean;
 }
 
-function send(path: string, { method = 'GET', params = {}, body }: RequestOptions) {
+function send(path: string, { method = 'GET', params = {}, body, keepalive }: RequestOptions) {
   const url = apiUrl(path);
   for (const [key, value] of Object.entries(params)) {
     if (value !== null && value !== undefined && value !== '') url.searchParams.set(key, String(value));
@@ -226,6 +228,7 @@ function send(path: string, { method = 'GET', params = {}, body }: RequestOption
     headers,
     body: body === undefined ? undefined : isFile ? body : JSON.stringify(body),
     credentials: 'include',
+    keepalive,
   });
 }
 

@@ -13,10 +13,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.orm import Session
 
-from app import catalog_fill, ratelimit
+from app import catalog_fill, people_info, ratelimit, watch_providers
 from app.database import get_db
+from app.errors import ApiError
 from app.models import Genre, Movie, MovieGenre
-from app.schemas import MovieOut, MoviePage
+from app.schemas import CastMemberOut, MovieOut, MoviePage, WatchProvidersOut
 from app.tmdb import TMDBClient, get_tmdb
 
 router = APIRouter(tags=["movies"])
@@ -26,6 +27,10 @@ MAX_LIMIT = 100  # never let one request load the whole table
 # would otherwise beat a 8.7 from 30,000. (Bigger sites use a weighted
 # rating; a minimum is the simple first version.)
 MIN_VOTES_TOP_RATED = 200
+# These two lists sort by date alone. Searches and actor pages save many films
+# hardly anybody knows, which would otherwise fill them (well-known new films
+# score 5 to 1000, those below 3).
+MIN_POPULARITY_BY_DATE = 3
 
 Sort = Literal["popular", "top_rated", "newest", "upcoming"]
 
@@ -89,9 +94,9 @@ def apply_filters(
     if sort == "top_rated":
         stmt = stmt.where(Movie.vote_count >= MIN_VOTES_TOP_RATED)
     elif sort == "newest":
-        stmt = stmt.where(Movie.release_date <= today)  # released already
+        stmt = stmt.where(Movie.release_date <= today, Movie.popularity >= MIN_POPULARITY_BY_DATE)  # released already
     elif sort == "upcoming":
-        stmt = stmt.where(Movie.release_date > today)
+        stmt = stmt.where(Movie.release_date > today, Movie.popularity >= MIN_POPULARITY_BY_DATE)
     return stmt
 
 
@@ -154,7 +159,56 @@ def get_movie(
     movie = db.get(Movie, movie_id)  # looks up by primary key
     if movie is None:
         raise HTTPException(status_code=404, detail="Movie not found")
-    return catalog_fill.load_details(db, tmdb, movie, ratelimit.client_ip(request))
+    return catalog_fill.load_details(
+        db, tmdb, movie, ratelimit.client_ip(request), on_details=people_info.remember_cast
+    )
+
+
+@router.get("/movies/{movie_id}/providers", response_model=WatchProvidersOut)
+def movie_providers(
+    movie_id: int,
+    request: Request,
+    region: str = Query("IN", pattern="^[A-Za-z]{2}$", description="Two-letter country code"),
+    db: Session = Depends(get_db),
+    tmdb: TMDBClient | None = Depends(get_tmdb),
+):
+    """Where to watch this film (stream, rent, buy) in one country."""
+    movie = db.get(Movie, movie_id)
+    if movie is None:
+        raise HTTPException(status_code=404, detail="Movie not found")
+    regions = watch_providers.regions_for(db, tmdb, movie.tmdb_id, ratelimit.client_ip(request))
+    if regions is None:
+        # 503, not an empty list: "we couldn't check" differs from "nowhere".
+        raise ApiError(
+            503,
+            "Can't check where to watch right now. Please try again in a minute.",
+            "providers_unavailable",
+            headers={"Retry-After": "60"},
+        )
+    return watch_providers.for_region(regions, region.upper())
+
+
+@router.get("/movies/{movie_id}/cast", response_model=list[CastMemberOut])
+def movie_cast(
+    movie_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    tmdb: TMDBClient | None = Depends(get_tmdb),
+):
+    """The main actors with photo and character, top-billed first."""
+    movie = db.get(Movie, movie_id)
+    if movie is None:
+        raise HTTPException(status_code=404, detail="Movie not found")
+    cast = people_info.cast_of(db, tmdb, movie.tmdb_id, ratelimit.client_ip(request))
+    if cast is None:
+        # The page then shows the names stored with the film (top_cast).
+        raise ApiError(
+            503,
+            "Can't load the cast right now. Please try again in a minute.",
+            "cast_unavailable",
+            headers={"Retry-After": "60"},
+        )
+    return cast
 
 
 @router.get("/movies/{movie_id}/similar", response_model=list[MovieOut])

@@ -6,6 +6,8 @@ are fast, work offline and can simulate TMDB failing.
 
 import pytest
 
+from app import ratelimit
+from app.catalog_fill import EVERYONE, SEARCHES_A_DAY
 from app.models import Genre, Movie
 from tests.conftest import FakeTMDB
 from tests.test_movies import add_movie, titles
@@ -119,3 +121,28 @@ def test_search_still_works_when_tmdb_is_down(client, db, tmdb):
 def test_without_tmdb_search_uses_only_our_database(client, db):
     add_movie(db, "Arrival")
     assert titles(client.get("/movies?q=arrival")) == ["Arrival"]
+
+
+def test_new_searches_have_a_daily_limit_for_everyone_together(client, db, tmdb, genres, monkeypatch):
+    monkeypatch.setattr("app.catalog_fill.SEARCHES_A_DAY", ratelimit.Limit("tmdb:searches", 1, 86400))
+    client.get("/movies?q=nothing here")
+    body = client.get("/movies?q=matrix")
+    assert body.status_code == 200 and body.json()["total"] == 0
+    assert tmdb.calls == [("search", "nothing here")]
+    # A refused search leaves the hourly budget to film details and providers.
+    assert ratelimit.count(db, EVERYONE, "total") == 1
+
+
+def test_one_address_cannot_use_up_the_searches_of_the_day(client, db, tmdb, genres, monkeypatch):
+    monkeypatch.setattr("app.catalog_fill.SEARCHES_PER_IP", ratelimit.Limit("tmdb:searches:ip", 1, 86400))
+    client.get("/movies?q=first one")
+    client.get("/movies?q=matrix")
+    assert tmdb.calls == [("search", "first one")]
+    assert ratelimit.count(db, SEARCHES_A_DAY, "total") == 1
+
+
+def test_a_full_catalogue_stops_growing_but_is_still_searched(client, db, tmdb, genres, monkeypatch):
+    monkeypatch.setattr("app.catalog_fill.MAX_FILMS", -2)  # Postgres estimates -1 for a new table
+    add_movie(db, "Matrix Fans")
+    assert titles(client.get("/movies?q=matrix")) == ["Matrix Fans"]
+    assert tmdb.calls == []
