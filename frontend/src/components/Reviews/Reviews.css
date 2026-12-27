@@ -1,3 +1,13 @@
+/* The hero's "Rate & review" button and review count jump here; the margin
+   keeps the heading clear of the sticky top bar. */
+.reviews-block {
+  scroll-margin-top: 96px;
+}
+
+.reviews-block:focus {
+  outline: none;
+}
+
 .reviews-block__head {
   display: flex;
   flex-wrap: wrap;

@@ -14,16 +14,27 @@ from tests.test_movies import add_movie, titles
 def summary(tmdb_id, title, **extra):
     """A TMDB search result, as /search/movie returns it."""
     return {
-        "id": tmdb_id, "title": title, "overview": f"About {title}.", "release_date": "1999-03-31",
-        "poster_path": f"/{tmdb_id}.jpg", "backdrop_path": None, "popularity": 5.0,
-        "vote_average": 7.9, "vote_count": 900, "genre_ids": [878], "adult": False, **extra,
+        "id": tmdb_id,
+        "title": title,
+        "overview": f"About {title}.",
+        "release_date": "1999-03-31",
+        "poster_path": f"/{tmdb_id}.jpg",
+        "backdrop_path": None,
+        "popularity": 5.0,
+        "vote_average": 7.9,
+        "vote_count": 900,
+        "genre_ids": [878],
+        "adult": False,
+        **extra,
     }
 
 
 def details(tmdb_id, title):
     """A TMDB /movie/{id}?append_to_response=credits,videos response."""
     return {
-        **summary(tmdb_id, title), "runtime": 136, "tagline": "Free your mind.",
+        **summary(tmdb_id, title),
+        "runtime": 136,
+        "tagline": "Free your mind.",
         "genres": [{"id": 878, "name": "Science Fiction"}, {"id": 28, "name": "Action"}],
         "credits": {"cast": [{"name": "Keanu Reeves"}], "crew": [{"name": "Lana Wachowski", "job": "Director"}]},
         "videos": {"results": [{"site": "YouTube", "type": "Trailer", "key": "vKQi3bBA1y8", "official": True}]},

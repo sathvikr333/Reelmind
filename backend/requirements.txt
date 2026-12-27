@@ -1,11 +1,12 @@
-fastapi
-uvicorn[standard]
-sqlalchemy
-psycopg[binary]
-pydantic-settings
-alembic
-httpx
-pytest
-argon2-cffi
-pyjwt
-email-validator
+# What the API needs to run (production). Versions are pinned so a deploy
+# installs exactly what was tested; upgrade on purpose, then run the tests.
+fastapi==0.162.0
+uvicorn[standard]==0.54.0
+SQLAlchemy==2.1.10
+psycopg[binary]==3.3.10
+pydantic-settings==2.16.4
+alembic==1.20.1
+httpx==0.29.0
+argon2-cffi==25.1.0
+PyJWT==2.15.1
+email-validator==2.4.0

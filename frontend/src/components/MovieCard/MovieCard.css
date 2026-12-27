@@ -274,11 +274,16 @@
   height: 13px;
 }
 
-.card__save {
+.card__actions {
   position: absolute;
   top: 10px;
   right: 10px;
   z-index: var(--z-raised);
+  display: flex;
+  gap: 6px;
+}
+
+.card__save {
   display: grid;
   place-items: center;
   width: 34px;
@@ -302,9 +307,25 @@
 }
 
 .card__save:focus-visible,
-.card__save.is-saved {
+.card__save.is-saved,
+.card__save.is-watched {
   opacity: 1;
   transform: none;
+}
+
+.card__save:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.card__save.is-watched {
+  border-color: var(--c-gold);
+  color: var(--c-gold);
+}
+
+.card__save.is-saved.is-error {
+  border-color: var(--c-red);
+  background: var(--c-red);
 }
 
 .card__save.is-saved {
@@ -349,7 +370,8 @@
     color: var(--c-red);
   }
 
-  .card:hover .card__save {
+  .card:hover .card__save,
+  .card:focus-within .card__save {
     opacity: 1;
     transform: none;
   }

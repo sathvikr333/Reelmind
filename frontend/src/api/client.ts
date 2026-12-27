@@ -2,7 +2,10 @@
   The one place that talks HTTP to the FastAPI backend.
 
   The base URL comes from VITE_API_URL (frontend/.env.local), so a deployed
-  build can point somewhere else; locally it defaults to uvicorn's port.
+  build can point somewhere else; locally it defaults to uvicorn's port. It
+  may be a full URL ("https://api.example.com") or a path on this site
+  ("/api"): in production the host (vercel.json) forwards /api/* to the
+  API, so the browser only ever talks to its own origin.
   Vite only exposes env variables that start with VITE_, and anything exposed
   ends up in the browser bundle: never put a secret in one.
 
@@ -15,7 +18,13 @@
     the browser send and store that cookie on a cross-origin request.
   - When a request comes back 401, we refresh once and retry it once.
 */
-export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
+export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/+$/, '');
+
+/** "/movies" -> "<API_URL>/movies". Joined as text: `new URL('/movies', base)`
+    would drop a base path like /api, and can't take a relative base at all. */
+export function apiUrl(path: string): URL {
+  return new URL(API_URL + path, window.location.origin);
+}
 
 /** A non-2xx response. `status` lets callers treat 404 as "not found". */
 export class ApiError extends Error {
@@ -64,7 +73,7 @@ let refreshing: Promise<AuthResponse | null> | null = null;
 export function refreshSession(): Promise<AuthResponse | null> {
   refreshing ??= (async () => {
     try {
-      const response = await fetch(new URL('/auth/refresh', API_URL), { method: 'POST', credentials: 'include' });
+      const response = await fetch(apiUrl('/auth/refresh'), { method: 'POST', credentials: 'include' });
       if (!response.ok) {
         setAccessToken(null);
         return null;
@@ -90,7 +99,7 @@ interface RequestOptions {
 }
 
 async function send(path: string, { method = 'GET', params = {}, body }: RequestOptions): Promise<Response> {
-  const url = new URL(path, API_URL);
+  const url = apiUrl(path);
   for (const [key, value] of Object.entries(params)) {
     if (value !== null && value !== undefined && value !== '') url.searchParams.set(key, String(value));
   }

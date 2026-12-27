@@ -59,7 +59,9 @@ def user_stats(db: Session, user_id: int, year: int | None, today: date) -> Stat
             func.coalesce(func.sum(Movie.runtime_minutes), 0),
             func.count().filter(Movie.runtime_minutes.is_(None)),
             func.count().filter(is_rewatch),
-        ).select_from(e).join(Movie, Movie.id == e.c.movie_id)
+        )
+        .select_from(e)
+        .join(Movie, Movie.id == e.c.movie_id)
     ).one()
     entry_count, film_count, minutes, untimed, rewatches = totals
 

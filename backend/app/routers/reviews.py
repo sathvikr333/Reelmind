@@ -88,9 +88,7 @@ def list_reviews(
 
 
 @router.post("/movies/{movie_id}/reviews", response_model=ReviewOut, status_code=status.HTTP_201_CREATED)
-def create_review(
-    movie_id: int, body: ReviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
-):
+def create_review(movie_id: int, body: ReviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Post your review of a film (one per film: edit it with PATCH)."""
     require_movie(db, movie_id)
     # ON CONFLICT DO NOTHING + RETURNING: no row back = you already reviewed

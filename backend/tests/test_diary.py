@@ -1,6 +1,6 @@
 """The diary: logging watches, rewatches, editing, public pages."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from tests.test_movies import add_movie
 from tests.test_watchlist import sign_up
@@ -26,7 +26,7 @@ def test_log_and_rewatch(client, db):
 def test_logging_rules(client, db):
     alice = sign_up(client, "alice")
     heat = add_movie(db, "Heat")
-    tomorrow_plus = (datetime.now(timezone.utc).date() + timedelta(days=3)).isoformat()
+    tomorrow_plus = (datetime.now(UTC).date() + timedelta(days=3)).isoformat()
     assert log(client, alice, heat.id, tomorrow_plus).status_code == 422
     assert log(client, alice, heat.id, "1800-01-01").status_code == 422
     assert log(client, alice, heat.id, "not a date").status_code == 422

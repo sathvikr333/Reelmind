@@ -153,8 +153,12 @@ def test_get_movie_returns_it_with_genre_names(client, db):
 
 def test_get_movie_includes_credits_and_trailer(client, db):
     movie = add_movie(
-        db, "Inception", director="Christopher Nolan",
-        top_cast=["Leonardo DiCaprio", "Elliot Page"], trailer_key="abc123", tagline="Dream big.",
+        db,
+        "Inception",
+        director="Christopher Nolan",
+        top_cast=["Leonardo DiCaprio", "Elliot Page"],
+        trailer_key="abc123",
+        tagline="Dream big.",
     )
     body = client.get(f"/movies/{movie.id}").json()
     assert body["director"] == "Christopher Nolan"

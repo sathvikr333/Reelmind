@@ -19,3 +19,8 @@ Thumbs.db
 # Node / frontend
 node_modules/
 dist/
+
+# Private: study notes, interview prep and the AI assistant's instructions
+# stay on this computer only.
+docs/notes/
+CLAUDE.md

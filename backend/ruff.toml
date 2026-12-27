@@ -1,0 +1,16 @@
+# Ruff: linter + formatter for the backend (python -m ruff check . / ruff format .)
+line-length = 120
+target-version = "py311"
+
+[lint]
+# E/F: pycodestyle + pyflakes (real errors, unused names). I: import order.
+# B: bugbear (likely bugs). UP: modern syntax. S: security (bandit). SIM: simpler code.
+select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+ignore = [
+  "B008",  # Depends()/Query() in defaults is how FastAPI works
+  "B904",  # "raise ... from" inside except: fine for HTTPException
+]
+
+[lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106"]  # assert and fake passwords are normal in tests
+"migrations/*" = ["E501"]  # generated code

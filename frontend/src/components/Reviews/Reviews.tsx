@@ -27,7 +27,7 @@ export function Reviews({ movieId, movieTitle, activity }: ReviewsProps) {
   const histogram = useAsync(() => getRatingHistogram(movieId), [movieId, stats.ratingCount, stats.ratingAvg]);
 
   return (
-    <section className="reviews-block" aria-labelledby="reviews-title">
+    <section id="reviews" className="reviews-block" aria-labelledby="reviews-title" tabIndex={-1}>
       <header className="reviews-block__head">
         <h2 id="reviews-title">Ratings &amp; reviews</h2>
         <p className="reviews-block__summary">
@@ -147,6 +147,7 @@ function ReviewForm({ activity }: { activity: FilmActivity }) {
       <label className="review-form__field">
         <span className="review-form__label">{existing ? 'Your review' : 'Write a review'}</span>
         <textarea
+          id="review-body"
           rows={4}
           value={body}
           maxLength={MAX_REVIEW_LENGTH}

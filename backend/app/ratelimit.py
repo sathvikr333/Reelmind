@@ -18,7 +18,7 @@ import math
 import random
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request, status
 from sqlalchemy import delete, func, select
@@ -37,7 +37,7 @@ class Limit:
 
 def _window_start(window_seconds: int, now: float) -> datetime:
     start = math.floor(now / window_seconds) * window_seconds
-    return datetime.fromtimestamp(start, timezone.utc)
+    return datetime.fromtimestamp(start, UTC)
 
 
 def retry_after(limit: Limit, now: float | None = None) -> int:
@@ -60,15 +60,13 @@ def hit(db: Session, limit: Limit, subject: str) -> int:
     stmt = (
         insert(RateLimitHit)
         .values(key=f"{limit.name}:{subject}", window_start=_window_start(limit.window_seconds, time.time()), hits=1)
-        .on_conflict_do_update(
-            index_elements=["key", "window_start"], set_={"hits": RateLimitHit.hits + 1}
-        )
+        .on_conflict_do_update(index_elements=["key", "window_start"], set_={"hits": RateLimitHit.hits + 1})
         .returning(RateLimitHit.hits)
     )
     hits = db.execute(stmt).scalar_one()
     # Housekeeping: about 1 call in 100 deletes windows older than a day,
     # so the table stays small without a separate cleanup job.
-    if random.random() < 0.01:
+    if random.random() < 0.01:  # noqa: S311 (not security: just "sometimes")
         db.execute(delete(RateLimitHit).where(RateLimitHit.window_start < func.now() - func.make_interval(0, 0, 0, 1)))
     return hits
 

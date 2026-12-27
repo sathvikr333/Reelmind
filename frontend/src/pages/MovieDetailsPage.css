@@ -169,6 +169,19 @@
   background: var(--c-text-faint);
 }
 
+.details__reviews-link {
+  color: var(--c-text);
+  text-decoration: underline;
+  text-decoration-color: var(--c-text-faint);
+  text-underline-offset: 4px;
+  transition: text-decoration-color 0.2s;
+}
+
+.details__reviews-link:hover,
+.details__reviews-link:focus-visible {
+  text-decoration-color: var(--c-gold);
+}
+
 .details__rating {
   display: inline-flex;
   align-items: center;
@@ -329,5 +342,32 @@
   .details__actions .btn {
     flex: 1 1 auto;
     justify-content: center;
+  }
+}
+
+/* Phones: two buttons per row instead of one, so "Rate & review" is on the
+   first screen rather than under the bottom bar. */
+@media (max-width: 480px) {
+  .details__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .details__actions .btn {
+    min-width: 0;
+    padding-inline: 10px;
+    font-size: 0.86rem;
+    white-space: nowrap;
+  }
+
+  .details__actions .btn--primary {
+    grid-column: 1 / -1;
+  }
+
+  .details__actions .reactions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 }

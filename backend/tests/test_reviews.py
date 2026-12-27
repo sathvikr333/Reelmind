@@ -1,6 +1,6 @@
 """Reviews: anyone reads, only the author edits or deletes; cursor pages."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.models import Review, User
 from tests.test_movies import add_movie
@@ -60,14 +60,16 @@ def test_user_b_cannot_edit_or_delete_user_as_review(client, db):
 
 def test_cursor_pages_cover_every_review_once_newest_first(client, db):
     movie = add_movie(db)
-    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    start = datetime(2026, 1, 1, tzinfo=UTC)
     for i in range(7):
         user = User(username=f"user{i}", email=f"u{i}@example.com", password_hash="x")
         db.add(user)
         db.flush()
         # Two pairs share a timestamp: the id tiebreaker must still give a
         # stable order with nothing skipped or repeated.
-        db.add(Review(user_id=user.id, movie_id=movie.id, body=f"review {i}", created_at=start + timedelta(hours=i // 2)))
+        db.add(
+            Review(user_id=user.id, movie_id=movie.id, body=f"review {i}", created_at=start + timedelta(hours=i // 2))
+        )
     db.flush()
     # The trigger changed movies.review_count inside Postgres; the test's
     # shared session still holds the old Movie object. (Real requests get a

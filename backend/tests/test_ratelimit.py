@@ -28,5 +28,7 @@ def test_sign_ups_per_ip_are_limited(client, monkeypatch):
     monkeypatch.setattr(auth_router, "REGISTER_LIMIT", auth_router.ratelimit.Limit("register:ip", 2, 3600))
     sign_up(client, "user1")
     sign_up(client, "user2")
-    third = client.post("/auth/register", json={"username": "user3", "email": "u3@example.com", "password": "long enough pw"})
+    third = client.post(
+        "/auth/register", json={"username": "user3", "email": "u3@example.com", "password": "long enough pw"}
+    )
     assert third.status_code == 429

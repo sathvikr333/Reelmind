@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import { motion, useMotionTemplate, useMotionValue, useReducedMotion, useSpring, useTransform } from 'motion/react';
 import type { Movie } from '../../types/movie';
 import { backdropUrl, posterUrl } from '../../api/images';
-import { formatRating, formatRuntime, joinMeta, releaseYear } from '../../utils/format';
+import { formatRating, formatRuntime, joinMeta, localToday, releaseYear } from '../../utils/format';
+import { logWatch } from '../../api/users';
+import { useAuth } from '../../context/authContext';
 import { PosterFallback } from '../PosterFallback/PosterFallback';
 import { useWatchlist } from '../../context/watchlistContext';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
@@ -28,8 +30,31 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
   // lift/tilt only runs for a mouse.
   const canHover = useMediaQuery('(hover: hover) and (pointer: fine)');
   const { has, toggle } = useWatchlist();
+  const { user, openAuth } = useAuth();
   const [loaded, setLoaded] = useState(false);
+  const [marking, setMarking] = useState<'idle' | 'saving' | 'done' | 'error'>('idle');
   const inWatchlist = has(movie.id);
+
+  // The tick on a saved film means "I've watched it": log a diary entry for
+  // today (that is what profiles and analytics count) and take the film off
+  // the watchlist, the way Letterboxd does. Guests are asked to sign in,
+  // because the diary lives on the server.
+  async function markWatched() {
+    if (!user) {
+      openAuth('login');
+      return;
+    }
+    setMarking('saving');
+    try {
+      await logWatch(movie.id, localToday());
+      toggle(movie.id);
+      setMarking('done');
+      window.setTimeout(() => setMarking('idle'), 1800);
+    } catch {
+      setMarking('error');
+      window.setTimeout(() => setMarking('idle'), 2500);
+    }
+  }
 
   // Pointer position over the card: 0..1 on each axis (0.5 = centre).
   const px = useMotionValue(0.5);
@@ -119,15 +144,46 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
 
       {/* Outside the <Link>: a button inside a link is invalid HTML and
           would also trigger navigation when clicked. */}
-      <button
-        type="button"
-        className={`card__save${inWatchlist ? ' is-saved' : ''}`}
-        aria-pressed={inWatchlist}
-        aria-label={inWatchlist ? `Remove ${movie.title} from watchlist` : `Add ${movie.title} to watchlist`}
-        onClick={() => toggle(movie.id)}
-      >
-        <Icon name={inWatchlist ? 'check' : 'plus'} />
-      </button>
+      <div className="card__actions">
+        {inWatchlist && marking !== 'done' ? (
+          <>
+            <button
+              type="button"
+              className="card__save card__remove"
+              aria-label={`Remove ${movie.title} from watchlist`}
+              title="Remove from watchlist"
+              onClick={() => toggle(movie.id)}
+              disabled={marking === 'saving'}
+            >
+              <Icon name="close" />
+            </button>
+            <button
+              type="button"
+              className={`card__save is-saved${marking === 'error' ? ' is-error' : ''}`}
+              aria-label={`Mark ${movie.title} as watched today`}
+              title={marking === 'error' ? 'Could not log it. Try again.' : 'Mark as watched'}
+              onClick={markWatched}
+              disabled={marking === 'saving'}
+            >
+              <Icon name="check" />
+            </button>
+          </>
+        ) : marking === 'done' ? (
+          <span className="card__save is-watched" role="status" aria-label={`${movie.title} logged as watched`}>
+            <Icon name="eye" />
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="card__save"
+            aria-label={`Add ${movie.title} to watchlist`}
+            title="Add to watchlist"
+            onClick={() => toggle(movie.id)}
+          >
+            <Icon name="plus" />
+          </button>
+        )}
+      </div>
     </article>
   );
 }

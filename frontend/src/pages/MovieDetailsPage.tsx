@@ -64,6 +64,18 @@ function FilmPage({ film, similar }: { film: Movie; similar: Movie[] }) {
   const saved = has(film.id);
   const community = activity.stats;
 
+  // Reviews sit below the overview, so the hero links down to them: scroll
+  // there and put the cursor in the review box (or on the section itself
+  // for a guest, whose first stop is the "Sign in" button).
+  function goToReviews(event?: { preventDefault: () => void }) {
+    event?.preventDefault();
+    const section = document.getElementById('reviews');
+    if (!section) return;
+    section.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    const target = document.getElementById('review-body') ?? section;
+    target.focus({ preventScroll: true });
+  }
+
   return (
     <>
       <article className="details">
@@ -131,6 +143,13 @@ function FilmPage({ film, similar }: { film: Movie; similar: Movie[] }) {
                     {formatRating(community.ratingAvg)} <small>ReelMind · {community.ratingCount.toLocaleString('en')}</small>
                   </li>
                 )}
+                <li>
+                  <a href="#reviews" className="details__reviews-link" onClick={goToReviews}>
+                    {community.reviewCount === 0
+                      ? 'Be the first to review'
+                      : `${community.reviewCount.toLocaleString('en')} ${community.reviewCount === 1 ? 'review' : 'reviews'}`}
+                  </a>
+                </li>
                 {releaseYear(film) && <li>{releaseYear(film)}</li>}
                 {film.runtimeMinutes !== null && <li>{formatRuntime(film.runtimeMinutes)}</li>}
               </motion.ul>
@@ -150,6 +169,9 @@ function FilmPage({ film, similar }: { film: Movie; similar: Movie[] }) {
                   onClick={() => (activity.signedIn ? setLogOpen(true) : activity.askToSignIn())}
                 >
                   <Icon name="calendar" /> Log a watch
+                </button>
+                <button type="button" className="btn btn--ghost" onClick={goToReviews}>
+                  <Icon name="star" /> {activity.mine?.review ? 'Your review' : 'Rate & review'}
                 </button>
                 <ReactionButtons activity={activity} />
               </motion.div>

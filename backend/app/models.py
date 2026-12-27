@@ -1,6 +1,17 @@
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, Column, DateTime, ForeignKey, Index, SmallInteger, String, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -53,7 +64,7 @@ class RefreshToken(Base):
 
 class Movie(Base):
     __tablename__ = "movies"
-    # Table-level rules go here. Same as CHECK (runtime_minutes > 0) in schema.sql.
+    # Table-level rules go here. Becomes CHECK (runtime_minutes > 0) in the migration.
     __table_args__ = (
         CheckConstraint("runtime_minutes > 0", name="movies_runtime_positive"),
         CheckConstraint("vote_count >= 0", name="movies_vote_count_not_negative"),
@@ -247,4 +258,3 @@ class DiaryEntry(Base):
     movie_id: Mapped[int] = mapped_column(ForeignKey("movies.id", ondelete="CASCADE"))
     watched_on: Mapped[date]  # DATE: a calendar day, no time
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-

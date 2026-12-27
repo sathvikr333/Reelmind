@@ -1,6 +1,6 @@
 """Accounts: register, log in, refresh rotation, log out, /users/me."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
@@ -50,7 +50,10 @@ def test_register_creates_account_signs_in_and_hides_the_hash(client, db):
 
 @pytest.mark.parametrize(
     ("change", "message"),
-    [({"email": "ALICE@example.com", "username": "other"}, "email"), ({"email": "b@example.com", "username": "ALICE"}, "username")],
+    [
+        ({"email": "ALICE@example.com", "username": "other"}, "email"),
+        ({"email": "b@example.com", "username": "ALICE"}, "username"),
+    ],
 )
 def test_duplicate_email_or_username_is_409(client, change, message):
     register(client)
@@ -97,7 +100,7 @@ def test_users_me_needs_a_valid_token(client):
 
 def test_expired_or_forged_tokens_are_rejected(client):
     user_id = register(client).json()["user"]["id"]
-    past = datetime.now(timezone.utc) - timedelta(minutes=1)
+    past = datetime.now(UTC) - timedelta(minutes=1)
     expired = jwt.encode({"sub": str(user_id), "exp": past, "type": "access"}, settings.jwt_secret, algorithm="HS256")
     forged = jwt.encode({"sub": str(user_id), "type": "access"}, "someone-elses-secret", algorithm="HS256")
     unsigned = jwt.encode({"sub": str(user_id), "type": "access"}, None, algorithm="none")
@@ -158,3 +161,20 @@ def test_logout_revokes_the_session(client):
 
 def test_refresh_without_cookie_is_401(client):
     assert client.post("/auth/refresh").status_code == 401
+
+
+def test_unknown_email_still_runs_the_slow_password_check(client, monkeypatch):
+    """Timing attack guard: if the hash check were skipped for unknown
+    emails, those answers would come back faster, revealing which emails
+    have accounts. Every login attempt must hash exactly once."""
+    calls = []
+    real = auth_router.verify_password
+
+    def counting(password_hash, password):
+        calls.append(password_hash)
+        return real(password_hash, password)
+
+    monkeypatch.setattr(auth_router, "verify_password", counting)
+    response = client.post("/auth/login", json={"email": "nobody@example.com", "password": "whatever123"})
+    assert response.status_code == 401
+    assert calls == [None]  # called, with "no such user"

@@ -1,0 +1,50 @@
+# Render Blueprint: the API + its Postgres database.
+# Render dashboard -> New -> Blueprint -> pick this repo. Values marked
+# "sync: false" are asked for once in the dashboard (secrets never live here).
+services:
+  - type: web
+    name: reelmind-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    # Migrations run before the server starts, so the schema is always current.
+    # (Paid plans can move this to preDeployCommand.) alembic upgrade is safe
+    # to run on every start: it does nothing when the DB is already at head.
+    # --proxy-headers: Render (and Vercel in front of it) are proxies, so the
+    # real client IP is in X-Forwarded-For; the login rate limits need it.
+    startCommand: >-
+      alembic upgrade head &&
+      uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: DATABASE_URL
+        fromDatabase:
+          name: reelmind-db
+          property: connectionString  # postgres://... ; config.py switches it to psycopg
+      - key: JWT_SECRET
+        generateValue: true  # long random value made by Render, never in git
+      - key: TMDB_READ_TOKEN
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_PATH
+        value: /api/auth  # the browser reaches the API through the site's /api proxy
+      - key: CORS_ORIGINS
+        sync: false  # e.g. https://your-app.vercel.app
+      # The free database allows few connections: keep one process small.
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+
+databases:
+  - name: reelmind-db
+    plan: free
+    region: singapore
+    databaseName: reelmind
+    user: reelmind
+    postgresMajorVersion: "17"

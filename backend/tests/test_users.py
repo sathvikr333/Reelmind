@@ -18,8 +18,16 @@ def setup_alice(client, db):
     heat = add_movie(db, "Heat", genres=["Crime", "Drama"], runtime_minutes=170)
     up = add_movie(db, "Up", genres=["Animation"], runtime_minutes=96)
     mystery = add_movie(db, "Mystery", genres=["Drama"], runtime_minutes=None)
-    for movie, day in ((heat, "2025-06-01"), (heat, "2026-01-10"), (heat, "2026-03-05"), (up, "2026-03-20"), (mystery, "2025-12-31")):
-        assert client.post("/me/diary", json={"movie_id": movie.id, "watched_on": day}, headers=alice).status_code == 201
+    for movie, day in (
+        (heat, "2025-06-01"),
+        (heat, "2026-01-10"),
+        (heat, "2026-03-05"),
+        (up, "2026-03-20"),
+        (mystery, "2025-12-31"),
+    ):
+        assert (
+            client.post("/me/diary", json={"movie_id": movie.id, "watched_on": day}, headers=alice).status_code == 201
+        )
     client.put(f"/movies/{heat.id}/rating", json={"rating": 9}, headers=alice)
     client.put(f"/movies/{up.id}/rating", json={"rating": 6}, headers=alice)
     client.post(f"/movies/{heat.id}/reviews", json={"body": "Still the best diner scene."}, headers=alice)
@@ -53,8 +61,18 @@ def test_stats_for_one_year(client, db):
 
 def test_last_12_months_labels():
     assert _months(None, date(2026, 3, 15)) == [
-        "2025-04", "2025-05", "2025-06", "2025-07", "2025-08", "2025-09",
-        "2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03",
+        "2025-04",
+        "2025-05",
+        "2025-06",
+        "2025-07",
+        "2025-08",
+        "2025-09",
+        "2025-10",
+        "2025-11",
+        "2025-12",
+        "2026-01",
+        "2026-02",
+        "2026-03",
     ]
 
 

@@ -7,7 +7,7 @@ Entries that aren't yours answer 404, not 403: under /me there's nothing of
 anyone else's to find, and a 403 would confirm the id exists.
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import Select, and_, exists, select, tuple_
@@ -29,7 +29,7 @@ MAX_PAGE = 100
 def check_date(watched_on: date) -> None:
     # "Today" depends on where you are: allow one day ahead of UTC so someone
     # in Sydney can log a film the evening it's already tomorrow in UTC.
-    latest = datetime.now(timezone.utc).date() + timedelta(days=1)
+    latest = datetime.now(UTC).date() + timedelta(days=1)
     if watched_on > latest:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "You can't log a watch in the future.")
     if watched_on < date(1870, 1, 1):

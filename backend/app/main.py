@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.routers import auth, diary, me, movies, ratings, reviews, users
 
@@ -13,10 +14,11 @@ app = FastAPI(
 )
 
 # CORS: the browser blocks a page on localhost:5173 (the React app) from
-# calling an API on localhost:8000 unless the API allows that origin.
+# calling an API on localhost:8000 unless the API allows that origin. The
+# list comes from CORS_ORIGINS (default: the Vite dev server).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=settings.cors_origin_list,
     # Lets the browser send and receive the refresh-token cookie. Only safe
     # with an explicit origin list (never "*" together with credentials).
     allow_credentials=True,

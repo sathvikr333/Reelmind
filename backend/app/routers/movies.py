@@ -75,6 +75,7 @@ def load_details_if_missing(db: Session, tmdb: TMDBClient | None, movie: Movie) 
     db.refresh(movie)  # reload the row (and its genres) as just saved
     return movie
 
+
 # Whitelist: the user picks a NAME, we pick the column. User text never goes
 # into ORDER BY, so it can't become SQL. nulls_last(): Postgres puts NULLs
 # FIRST in a descending sort, which would open "top rated" with unrated films.

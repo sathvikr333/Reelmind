@@ -45,7 +45,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the long-term design.
 - **Commit at least at the end of every day**, and after each working feature.
 - **Write tests as you go** from Day 3: 1–2 per feature.
 - **When a day runs over, cut from the cut list straight away.** There's no spare time in this week.
-- **End each day with 10 minutes of [NOTES.md](../NOTES.md).**
+- **End each day with 10 minutes of notes** on what you learned (kept privately, outside the repo).
 
 ---
 

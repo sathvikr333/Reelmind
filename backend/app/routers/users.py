@@ -5,7 +5,7 @@ name, bio, counts...). The email and everything private stay out: the
 response models (ProfileOut etc.) are the allow-list.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, distinct, func, select, tuple_
@@ -58,7 +58,9 @@ def _profile(db: Session, user: User) -> ProfileOut:
         display_name=user.display_name,
         bio=user.bio,
         joined=user.created_at,
-        counts=ProfileCounts(films_watched=row[0], diary_entries=row[1], ratings=row[2], reviews=row[3], watchlist=row[4]),
+        counts=ProfileCounts(
+            films_watched=row[0], diary_entries=row[1], ratings=row[2], reviews=row[3], watchlist=row[4]
+        ),
     )
 
 
@@ -111,7 +113,9 @@ def user_reviews(
         for review, rating, movie in rows
     ]
     last = rows[-1][0] if rows else None
-    return UserReviewPage(items=items, next_cursor=pagination.encode(last.created_at, last.id) if more and last else None)
+    return UserReviewPage(
+        items=items, next_cursor=pagination.encode(last.created_at, last.id) if more and last else None
+    )
 
 
 @router.get("/users/{username}/stats", response_model=StatsOut)
@@ -121,4 +125,4 @@ def stats(
     db: Session = Depends(get_db),
 ):
     user = get_user_by_username(db, username)
-    return user_stats(db, user.id, year, today=datetime.now(timezone.utc).date())
+    return user_stats(db, user.id, year, today=datetime.now(UTC).date())

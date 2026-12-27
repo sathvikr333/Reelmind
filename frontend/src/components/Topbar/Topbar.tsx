@@ -35,14 +35,18 @@ export function Topbar() {
   }
 
   // Send the text to the URL once typing pauses, but only if it really changed
-  // (so changing pages never re-triggers a search).
+  // (so changing pages never re-triggers a search). If the URL already says
+  // the same thing, the change came FROM the URL (e.g. opening a film from
+  // the results drops ?q and empties the box): echoing it back would
+  // navigate to "/" and bounce the user off the film page.
   const lastSent = useRef(query);
   useEffect(() => {
     const trimmed = debounced.trim();
     if (trimmed === lastSent.current) return;
     lastSent.current = trimmed;
+    if (trimmed === query) return;
     setQuery(trimmed);
-  }, [debounced, setQuery]);
+  }, [debounced, query, setQuery]);
 
   // Frosted background only once the page has scrolled under the header.
   const [scrolled, setScrolled] = useState(false);

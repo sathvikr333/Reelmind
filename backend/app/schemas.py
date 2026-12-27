@@ -106,12 +106,13 @@ class AuthOut(BaseModel):
     in an httpOnly cookie that JavaScript can't read."""
 
     access_token: str
-    token_type: str = "bearer"
+    token_type: str = "bearer"  # noqa: S105 (a token TYPE, not a secret)
     expires_in: int  # seconds until the access token expires
     user: UserOut
 
 
 # ---------- ratings, reactions, reviews ----------
+
 
 class RatingIn(BaseModel):
     # Whole numbers 1-10 (the UI shows them as 0.5-5 stars). 7.5 is refused.
@@ -201,6 +202,7 @@ class MyMovieState(BaseModel):
 
 
 # ---------- diary ----------
+
 
 class DiaryIn(BaseModel):
     movie_id: int

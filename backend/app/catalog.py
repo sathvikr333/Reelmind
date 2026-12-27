@@ -11,7 +11,7 @@ updates it instead of duplicating it. A summary never overwrites the
 detail-only columns, so a fully loaded film stays fully loaded.
 """
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
@@ -61,7 +61,7 @@ def details_row(d: dict) -> dict:
         "director": director(credits),
         "top_cast": [p["name"] for p in credits.get("cast", [])[:CAST_SIZE]],
         "trailer_key": trailer_key(d),
-        "details_fetched_at": datetime.now(timezone.utc),
+        "details_fetched_at": datetime.now(UTC),
     }
 
 
@@ -74,8 +74,7 @@ def director(credits: dict) -> str | None:
 def trailer_key(d: dict) -> str | None:
     """Pick a YouTube trailer, preferring the official one."""
     videos = [
-        v for v in d.get("videos", {}).get("results", [])
-        if v.get("site") == "YouTube" and v.get("type") == "Trailer"
+        v for v in d.get("videos", {}).get("results", []) if v.get("site") == "YouTube" and v.get("type") == "Trailer"
     ]
     # sort() is stable and False < True, so official trailers come first.
     videos.sort(key=lambda v: not v.get("official"))

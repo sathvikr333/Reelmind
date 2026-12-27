@@ -12,7 +12,7 @@ How a session works:
 4. Log out revokes the refresh token and deletes the cookie.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select, update
@@ -58,7 +58,7 @@ REGISTER_LIMIT = ratelimit.Limit("register:ip", 20, 60 * 60)  # sign-ups per IP 
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _set_refresh_cookie(response: Response, raw: str) -> None:
@@ -68,23 +68,31 @@ def _set_refresh_cookie(response: Response, raw: str) -> None:
         max_age=settings.refresh_token_days * 24 * 3600,
         httponly=True,  # invisible to JavaScript: an injected script can't steal it
         secure=settings.cookie_secure,  # HTTPS only in production
-        samesite="lax",  # not sent on cross-site POSTs: blocks CSRF on /auth/*
-        path="/auth",  # only sent to the auth endpoints, not every request
+        samesite=settings.cookie_samesite,  # "lax": not sent on cross-site POSTs, blocks CSRF
+        path=settings.cookie_path,  # only sent to the auth endpoints, not every request
     )
 
 
 def _clear_refresh_cookie(response: Response) -> None:
-    response.delete_cookie(REFRESH_COOKIE, path="/auth", httponly=True, samesite="lax", secure=settings.cookie_secure)
+    response.delete_cookie(
+        REFRESH_COOKIE,
+        path=settings.cookie_path,
+        httponly=True,
+        samesite=settings.cookie_samesite,
+        secure=settings.cookie_secure,
+    )
 
 
 def _start_session(db: Session, user: User, response: Response) -> AuthOut:
     """Store a new refresh token (hashed), set its cookie, return an access token."""
     raw, token_hash = new_refresh_token()
-    db.add(RefreshToken(
-        user_id=user.id,
-        token_hash=token_hash,
-        expires_at=_now() + timedelta(days=settings.refresh_token_days),
-    ))
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=_now() + timedelta(days=settings.refresh_token_days),
+        )
+    )
     db.commit()
     _set_refresh_cookie(response, raw)
     return AuthOut(
@@ -131,7 +139,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     subjects = (f"{body.email}|{ip}", body.email, ip)  # one per LOGIN_LIMITS entry
     # Checked BEFORE the password: once over the limit, even the right
     # password is refused until the window ends, or guessing could go on.
-    for limit, subject in zip(LOGIN_LIMITS, subjects):
+    for limit, subject in zip(LOGIN_LIMITS, subjects, strict=True):
         if ratelimit.count(db, limit, subject) >= limit.max_hits:
             raise ratelimit.too_many(limit)
 
@@ -139,13 +147,15 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     # verify_password does the full (slow) check even when the user doesn't
     # exist, and the message is the same either way: no way to learn which
     # emails have accounts.
-    if not verify_password(user.password_hash if user else None, body.password):
+    # Always run the hash check FIRST (no short-circuit on a missing user),
+    # so the response time doesn't reveal whether the email exists.
+    password_ok = verify_password(user.password_hash if user else None, body.password)
+    if user is None or not password_ok:
         # Only FAILED attempts count, so normal sign-ins never hit a limit.
-        for limit, subject in zip(LOGIN_LIMITS, subjects):
+        for limit, subject in zip(LOGIN_LIMITS, subjects, strict=True):
             ratelimit.hit(db, limit, subject)
         db.commit()  # keep the counts even though this request fails
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password.")
-    assert user is not None
     if needs_rehash(user.password_hash):
         # Hashing settings got stronger since this hash was made: upgrade it
         # now, the only moment we have the plain password.
@@ -182,7 +192,8 @@ def refresh(
 
     token.revoked_at = _now()  # rotation: this token is now used up
     user = db.get(User, token.user_id)
-    assert user is not None  # ON DELETE CASCADE removes tokens with their user
+    if user is None:  # can't normally happen: ON DELETE CASCADE removes tokens with their user
+        raise _unauthorized(response, "Session expired. Please log in again.")
     return _start_session(db, user, response)
 
 
