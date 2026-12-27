@@ -87,9 +87,6 @@ export function PrivacyPolicyPage() {
           Films you recommended in a group stay there, with any note, without your name. Copies may remain for a while in
           database backups and server logs.
         </p>
-
-        <h2>Contact</h2>
-        <p>[Contact address to be added]</p>
       </article>
       <SiteFooter />
     </>
