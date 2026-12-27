@@ -21,3 +21,10 @@ def test_ping_never_touches_the_database(client):
     finally:
         app.dependency_overrides[get_db] = original
     assert response.status_code == 200 and response.json() == {"status": "ok"}
+
+
+def test_ping_answers_head_requests(client):
+    # UptimeRobot checks with HEAD by default; a 405 here shows the API as down.
+    response = client.head("/ping")
+    assert response.status_code == 200
+    assert response.content == b""

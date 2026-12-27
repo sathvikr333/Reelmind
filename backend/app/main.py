@@ -37,7 +37,7 @@ app.include_router(users.router)
 app.include_router(diary.router)
 
 
-@app.get("/ping")
+@app.api_route("/ping", methods=["GET", "HEAD"])
 def ping():
     """Liveness only: answers without touching the database.
 
