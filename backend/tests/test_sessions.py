@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
 
-from app import sessions
+from app import ratelimit, sessions
 from app.main import app
 from app.models import (
     Connection,
@@ -371,3 +371,64 @@ def test_a_failed_delete_keeps_the_picture(client, db, storage, monkeypatch):
     )
     assert response.status_code == 500
     assert storage.get("a" * 32 + ".webp") == b"picture"
+
+
+# ---------- how many rows one account can have ----------
+
+
+def token_count(db) -> int:
+    return db.scalar(select(func.count()).select_from(RefreshToken))
+
+
+def test_the_oldest_session_ends_when_there_are_too_many(client, db, monkeypatch):
+    monkeypatch.setattr(sessions, "MAX_SESSIONS", 3)
+    devices = [register(client), *(log_in(client) for _ in range(4))]
+    assert token_count(db) == 3
+    assert [d.refresh().status_code for d in devices] == [401, 401, 200, 200, 200]
+
+
+def test_another_account_is_not_touched_by_the_limit(client, db, monkeypatch):
+    monkeypatch.setattr(sessions, "MAX_SESSIONS", 1)
+    bob = register(client, "bob")
+    register(client, "alice")
+    log_in(client, "alice")
+    assert bob.refresh().status_code == 200
+
+
+def test_refreshing_for_ever_keeps_a_bounded_number_of_rows(client, db, monkeypatch):
+    monkeypatch.setattr(sessions, "USED_TOKENS_KEPT", 3)
+    monkeypatch.setattr(sessions, "USED_TOKENS_FOR", timedelta(0))
+    alice, phone = register(client), log_in(client)
+    for _ in range(8):
+        assert alice.refresh().status_code == 200
+    assert token_count(db) == 3 + 1  # the renewed session, and the phone's
+    assert phone.refresh().status_code == 200
+
+
+def test_a_thief_cannot_renew_until_the_owners_token_is_forgotten(client, db, monkeypatch):
+    monkeypatch.setattr(sessions, "USED_TOKENS_KEPT", 3)
+    owner = register(client)
+    stolen = owner.cookie
+    thief = Device(client, owner.refresh(stolen))
+    for _ in range(10):
+        assert thief.refresh().status_code == 200
+    age_revocation(db, stolen)
+    assert owner.refresh(stolen).status_code == 401  # the alarm
+    assert thief.refresh().status_code == 401  # and the thief is out
+
+
+def test_renewing_has_a_limit_that_does_not_sign_you_out(client, db, monkeypatch):
+    monkeypatch.setattr("app.routers.auth.REFRESHES", ratelimit.Limit("refresh:user", 2, 86400))
+    alice = register(client)
+    assert [alice.refresh().status_code for _ in range(3)] == [200, 200, 429]
+    monkeypatch.setattr("app.routers.auth.REFRESHES", ratelimit.Limit("refresh:user", 9, 86400))
+    assert alice.refresh().status_code == 200
+
+
+def test_another_website_cannot_sign_you_out(client, db):
+    alice = register(client)
+    client.cookies.clear()
+    # What a form on another site sends: no cookie, because of SameSite.
+    response = client.post("/auth/logout")
+    assert response.status_code == 204 and "set-cookie" not in response.headers
+    assert alice.refresh().status_code == 200

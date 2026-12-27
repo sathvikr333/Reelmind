@@ -4,9 +4,10 @@
   needs a signed-in user, and the server only lets you change your own.
 */
 import type { Movie } from '../types/movie';
-import type { DiaryEntry, FilmBrief, Page, Profile, ProfileSection, Stats, UserReview } from '../types/user';
+import type { DiaryEntry, FilmBrief, Page, Profile, ProfileSection, Stats, UserRating, UserReview } from '../types/user';
 import type { Relationship } from '../types/social';
-import { API_URL, ApiError, apiGet, apiRequest } from './client';
+import { toSessionUser, type SessionUser } from './auth';
+import { API_URL, ApiError, apiGet, apiRequest, type AuthResponse } from './client';
 import { toMovie, type MovieDto } from './movies';
 
 export interface FilmBriefDto {
@@ -75,20 +76,66 @@ export async function getProfile(username: string): Promise<Profile | undefined>
   }
 }
 
-/** Change your display name and/or bio ("" clears). */
-export async function updateProfile(changes: { displayName?: string; bio?: string }): Promise<void> {
-  const body: Record<string, string> = {};
-  if (changes.displayName !== undefined) body.display_name = changes.displayName;
-  if (changes.bio !== undefined) body.bio = changes.bio;
-  await apiRequest('/users/me', { method: 'PATCH', body });
+/** The server said no, with a reason meant for the person at the keyboard. */
+export class ProfileError extends Error {
+  readonly field: 'username' | null;
+
+  constructor(message: string, field: 'username' | null = null) {
+    super(message);
+    this.field = field;
+  }
 }
 
-/** The API sends at most this many, most recently added first. */
-export const WATCHLIST_LIMIT = 100;
+/** Change your username, display name and/or bio ("" clears the last two).
+    Returns you as the server saved it, which may be tidier than what was typed. */
+export async function updateProfile(changes: {
+  username?: string;
+  displayName?: string;
+  bio?: string;
+}): Promise<SessionUser> {
+  const body: Record<string, string> = {};
+  if (changes.username !== undefined) body.username = changes.username;
+  if (changes.displayName !== undefined) body.display_name = changes.displayName;
+  if (changes.bio !== undefined) body.bio = changes.bio;
+  try {
+    return toSessionUser(await apiRequest<AuthResponse['user']>('/users/me', { method: 'PATCH', body }));
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) throw new ProfileError('That username is taken.', 'username');
+    if (error instanceof ApiError && error.status === 429) {
+      throw new ProfileError('Too many username changes or tries today. Try again tomorrow.', 'username');
+    }
+    if (error instanceof ApiError && error.status === 422) throw new ProfileError('Please check what you typed.');
+    throw new ProfileError('Could not save. Check your connection and try again.');
+  }
+}
 
-export async function getUserWatchlist(username: string): Promise<Movie[]> {
-  const films = await apiGet<MovieDto[]>(`/users/${encodeURIComponent(username)}/watchlist`, { limit: WATCHLIST_LIMIT });
-  return films.map(toMovie);
+const WATCHLIST_PAGE = 30;
+
+/** Someone's watchlist, most recently added first. This route counts films
+    instead of handing out a cursor, so here the "cursor" is that number. */
+export async function getUserWatchlist(username: string, cursor?: string | null): Promise<Page<Movie>> {
+  const offset = Number(cursor ?? 0);
+  // One more than we show: if it is there, there is a next page.
+  const films = await apiGet<MovieDto[]>(`/users/${encodeURIComponent(username)}/watchlist`, {
+    limit: WATCHLIST_PAGE + 1,
+    offset,
+  });
+  return {
+    items: films.slice(0, WATCHLIST_PAGE).map(toMovie),
+    nextCursor: films.length > WATCHLIST_PAGE ? String(offset + WATCHLIST_PAGE) : null,
+  };
+}
+
+/** The films someone rated, most recently rated first. */
+export async function getUserRatings(username: string, cursor?: string | null): Promise<Page<UserRating>> {
+  const page = await apiGet<{
+    items: { rating: number; rated_at: string; movie: FilmBriefDto }[];
+    next_cursor: string | null;
+  }>(`/users/${encodeURIComponent(username)}/ratings`, { limit: 24, cursor });
+  return {
+    items: page.items.map((dto) => ({ rating: dto.rating, ratedOn: dto.rated_at, film: toFilm(dto.movie) })),
+    nextCursor: page.next_cursor,
+  };
 }
 
 // ---------- diary ----------

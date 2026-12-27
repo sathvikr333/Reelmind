@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { motion, useReducedMotionConfig, useScroll, useTransform } from 'motion/react';
 import { backdropUrl, posterUrl } from '../api/images';
 import { getMovie, getSimilarMovies } from '../api/movies';
+import { Cast } from '../components/Cast/Cast';
 import { ComingSoon } from '../components/ComingSoon/ComingSoon';
 import { ErrorState } from '../components/ErrorState/ErrorState';
 import { WakingNotice } from '../components/ErrorState/WakingNotice';
@@ -16,6 +17,7 @@ import { ShareWithGroup } from '../components/ShareWithGroup/ShareWithGroup';
 import { SiteFooter } from '../components/SiteFooter/SiteFooter';
 import { Tilt } from '../components/Tilt/Tilt';
 import { TrailerModal } from '../components/TrailerModal/TrailerModal';
+import { WhereToWatch } from '../components/WhereToWatch/WhereToWatch';
 import { useWatchlist } from '../context/watchlistContext';
 import { useAsync } from '../hooks/useAsync';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -84,6 +86,7 @@ interface FilmPageProps {
 function FilmPage({ film, similar, onRetrySimilar }: FilmPageProps) {
   const [trailerOpen, setTrailerOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const [watchOpen, setWatchOpen] = useState(false);
   const [justLogged, setJustLogged] = useState(false);
   const { has, toggle } = useWatchlist();
   const reduceMotion = useReducedMotionConfig();
@@ -191,8 +194,12 @@ function FilmPage({ film, similar, onRetrySimilar }: FilmPageProps) {
               </motion.ul>
 
               <motion.div className="details__actions" variants={rise}>
+                {/* A film icon, not "play": ReelMind shows where to watch, it doesn't stream. */}
+                <button type="button" className="btn btn--primary" aria-haspopup="dialog" onClick={() => setWatchOpen(true)}>
+                  <Icon name="film" /> Watch movie
+                </button>
                 {film.trailerKey && (
-                  <button type="button" className="btn btn--primary" onClick={() => setTrailerOpen(true)}>
+                  <button type="button" className="btn btn--ghost" onClick={() => setTrailerOpen(true)}>
                     <Icon name="play" /> Watch trailer
                   </button>
                 )}
@@ -232,22 +239,6 @@ function FilmPage({ film, similar, onRetrySimilar }: FilmPageProps) {
               Overview
             </h2>
             <p>{film.overview || 'No overview yet.'}</p>
-
-            {film.cast.length > 0 && <h2 className="details__h2 details__h2--cast">Cast</h2>}
-            <ul className="cast">
-              {film.cast.map((name) => (
-                <li key={name} className="cast__person">
-                  <span className="cast__avatar" aria-hidden="true">
-                    {name
-                      .split(' ')
-                      .map((part) => part[0])
-                      .slice(0, 2)
-                      .join('')}
-                  </span>
-                  <span>{name}</span>
-                </li>
-              ))}
-            </ul>
           </section>
 
           <aside className="facts" aria-label="Film details">
@@ -276,6 +267,8 @@ function FilmPage({ film, similar, onRetrySimilar }: FilmPageProps) {
           </aside>
         </div>
 
+        <Cast film={film} />
+
         {/* key: a new film gets a fresh form instead of reusing the last film's text. */}
         <Reviews key={film.id} movieId={film.id} movieTitle={film.title} activity={activity} />
       </div>
@@ -291,6 +284,13 @@ function FilmPage({ film, similar, onRetrySimilar }: FilmPageProps) {
       <SiteFooter />
 
       <TrailerModal movie={trailerOpen ? film : null} onClose={() => setTrailerOpen(false)} />
+      <WhereToWatch
+        key={film.id}
+        movieId={film.id}
+        title={film.title}
+        open={watchOpen}
+        onClose={() => setWatchOpen(false)}
+      />
       {logOpen && (
         <LogWatchModal
           open

@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
+import { useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { endSession } from '../api/client';
 import { movieDto, personDto } from '../test/fixtures';
@@ -51,7 +52,7 @@ describe('profile', () => {
   });
 
   it('leaves out closed counts and tabs instead of showing zero', async () => {
-    serve({ counts: { ...noCounts, ratings: 4 }, visible: { ratings: true, watchlist: true, watched: false } });
+    serve({ counts: { ...noCounts, ratings: 4 }, visible: { ratings: false, watchlist: true, watched: false } });
     server.use(http.get(`${API}/users/zed/watchlist`, () => HttpResponse.json([movieDto(3)])));
     open();
     expect(await screen.findByText('4')).toBeInTheDocument();
@@ -110,6 +111,110 @@ describe('profile', () => {
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Block' }));
     expect(await screen.findByText(/you blocked @zed/i)).toBeInTheDocument();
     expect(blocked).toBe(true);
+  });
+});
+
+const rating = (id: number, stars: number) => ({
+  rating: stars,
+  rated_at: '2026-03-05T12:00:00Z',
+  movie: { id, title: `Film ${id}`, release_year: 2010, poster_path: null, runtime_minutes: 100 },
+});
+
+describe('ratings and reviews on a profile', () => {
+  it('shows the ratings of the person whose profile it is, page by page', async () => {
+    signedIn(); // as ada, looking at zed
+    serve({ visible: { ratings: true, reviews: true } });
+    server.use(
+      http.get(`${API}/me/watchlist`, () => HttpResponse.json([])),
+      http.get(`${API}/users/zed/ratings`, ({ request }) =>
+        new URL(request.url).searchParams.get('cursor') === 'next'
+          ? HttpResponse.json({ items: [rating(8, 4)], next_cursor: null })
+          : HttpResponse.json({ items: [rating(7, 9)], next_cursor: 'next' }),
+      ),
+    );
+    open();
+    expect(await screen.findByRole('link', { name: /film 7/i })).toHaveAttribute('href', '/movie/7');
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Ratings', 'Reviews']);
+    expect(screen.getByText('Mar 5, 2026')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(await screen.findByRole('link', { name: /film 8/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /film 7/i })).toBeInTheDocument();
+  });
+
+  it('calls them "My ratings" and "My reviews" on your own profile', async () => {
+    signedIn(1, 'zed');
+    serve({ visible: { ratings: true, reviews: true } });
+    server.use(
+      http.get(`${API}/me/watchlist`, () => HttpResponse.json([])),
+      http.get(`${API}/users/zed/ratings`, () => HttpResponse.json({ items: [], next_cursor: null })),
+      http.get(`${API}/users/zed/reviews`, () => HttpResponse.json({ items: [], next_cursor: null })),
+    );
+    open();
+    expect(await screen.findByText(/no ratings yet\. open any film/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'My reviews' }));
+    expect(screen.getByRole('tab', { name: 'My reviews' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText(/no reviews yet|nothing reviewed|haven’t/i)).toBeInTheDocument();
+  });
+
+  it('keeps the open tab in the address, so Back returns to it', async () => {
+    serve({ visible: { ratings: true, reviews: true } });
+    server.use(
+      http.get(`${API}/users/zed/ratings`, () => HttpResponse.json({ items: [], next_cursor: null })),
+      http.get(`${API}/users/zed/reviews`, () => HttpResponse.json({ items: [], next_cursor: null })),
+    );
+    const Address = () => <output>{useLocation().search}</output>;
+    renderApp(<><UserPage /><Address /></>, { at: '/u/zed?tab=reviews', path: '/u/:username' });
+    expect(await screen.findByRole('tab', { name: 'Reviews' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(screen.getByRole('tab', { name: 'Ratings' }));
+    expect(await screen.findByText('?tab=ratings')).toBeInTheDocument();
+  });
+
+  it('private and failed ratings each say so', async () => {
+    serve({ visible: { ratings: true } });
+    server.use(http.get(`${API}/users/zed/ratings`, privateAnswer));
+    const { unmount } = open();
+    expect(await screen.findByText('@zed keeps their ratings private.')).toBeInTheDocument();
+    unmount();
+    server.use(http.get(`${API}/users/zed/ratings`, () => new HttpResponse(null, { status: 500 })));
+    open();
+    expect(await screen.findByText('Could not load ratings.')).toBeInTheDocument();
+  });
+
+  it('a long watchlist comes in pages, and never shows a film twice', async () => {
+    serve({ visible: { watchlist: true } });
+    const asked: string[] = [];
+    server.use(
+      http.get(`${API}/users/zed/watchlist`, ({ request }) => {
+        const offset = Number(new URL(request.url).searchParams.get('offset'));
+        asked.push(String(offset));
+        // The second page repeats film 30, as it does when one is added meanwhile.
+        const ids = offset === 0 ? Array.from({ length: 31 }, (_, i) => i + 1) : [30, 31, 32];
+        return HttpResponse.json(ids.map((id) => movieDto(id)));
+      }),
+    );
+    open();
+    await screen.findByRole('link', { name: /film 30\b/i });
+    expect(screen.queryByRole('link', { name: /film 31\b/i })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(await screen.findByRole('link', { name: /film 32\b/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /film 30\b/i })).toHaveLength(1);
+    expect(asked).toEqual(['0', '30']);
+  });
+});
+
+describe('your own watchlist on your profile', () => {
+  it('drops a film as soon as you remove it', async () => {
+    signedIn(1, 'zed');
+    serve({ visible: { watchlist: true } });
+    server.use(
+      http.get(`${API}/me/watchlist`, () => HttpResponse.json([movieDto(1), movieDto(2)])),
+      http.delete(`${API}/me/watchlist/1`, () => new HttpResponse(null, { status: 204 })),
+    );
+    open();
+    await screen.findByRole('link', { name: /film 1/i });
+    await userEvent.click(screen.getByRole('button', { name: /remove film 1/i }));
+    await waitFor(() => expect(screen.queryByRole('link', { name: /film 1/i })).not.toBeInTheDocument());
+    expect(screen.getByRole('link', { name: /film 2/i })).toBeInTheDocument();
   });
 });
 

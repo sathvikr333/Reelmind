@@ -1,6 +1,7 @@
 """Your settings and profile picture."""
 
 import asyncio
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select, update
@@ -67,20 +68,49 @@ def require_uploads(storage: Storage | None = Depends(get_storage)) -> Storage:
     return storage
 
 
-def release_connection(_: User = Depends(get_current_user), db: Session = Depends(get_db)) -> None:
-    """Checking who you are borrowed a database connection. Give it back before
-    reading the upload: ten slow uploads would otherwise hold every one."""
-    db.commit()
+def may_upload(
+    user: User = Depends(get_current_user),
+    _: Storage = Depends(require_uploads),
+    db: Session = Depends(get_db),
+) -> int:
+    """Everything that can refuse an upload BEFORE its 5 MB are read. Commits,
+    which also gives the connection back: ten slow uploads would otherwise
+    hold every one."""
+    user_id = user.id
+    ratelimit.enforce(db, UPLOADS, user_id)
+    return user_id
 
 
-async def picture_bytes(request: Request, _: None = Depends(release_connection)) -> bytes:
-    """The raw body. Depending on the user first means strangers are refused
-    before anything is read; BodyLimitMiddleware caps the size while reading."""
+# Whose pictures are being received or decoded right now. Each can take 5 MB
+# plus the decoded pixels, on a server with 512 MB; one per person, so nobody
+# takes every place. A plain set is enough: it only changes in the event loop,
+# which runs one piece of code at a time.
+MAX_AT_ONCE = 4
+_uploading: set[int] = set()
+
+
+async def picture_bytes(request: Request, user_id: int = Depends(may_upload)) -> AsyncIterator[bytes]:
+    """The raw body; BodyLimitMiddleware caps its size while reading. The
+    place is given back when the request is finished, not when it is read."""
+    if user_id in _uploading or len(_uploading) >= MAX_AT_ONCE:
+        raise ApiError(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "The server is busy. Please try again in a moment.",
+            "busy",
+            {"Retry-After": "5"},
+        )
+    _uploading.add(user_id)
     try:
-        async with asyncio.timeout(UPLOAD_SECONDS):
-            return await request.body()
-    except TimeoutError as error:
-        raise HTTPException(status.HTTP_408_REQUEST_TIMEOUT, "The upload took too long. Please try again.") from error
+        try:
+            async with asyncio.timeout(UPLOAD_SECONDS):
+                data = await request.body()
+        except TimeoutError as error:
+            raise HTTPException(
+                status.HTTP_408_REQUEST_TIMEOUT, "The upload took too long. Please try again."
+            ) from error
+        yield data
+    finally:
+        _uploading.discard(user_id)
 
 
 def set_picture(db: Session, user_id: int, name: str | None) -> tuple[User, str | None]:
@@ -103,7 +133,7 @@ def upload_avatar(
 ):
     """Replace your profile picture. The body is the image file itself."""
     user_id = user.id
-    ratelimit.enforce(db, UPLOADS, user_id)  # commits: no connection held below
+    db.commit()  # no connection held below
     picture = images.make_avatar(data)
     name = new_avatar_name()
     try:

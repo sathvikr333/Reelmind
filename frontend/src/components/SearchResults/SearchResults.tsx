@@ -43,9 +43,9 @@ export function SearchResults() {
       </PageHeader>
 
       {results.status === 'loading' && (
-        <div className="results__grid" aria-hidden="true">
+        <div className="film-grid" aria-hidden="true">
           {Array.from({ length: 8 }, (_, i) => (
-            <div key={i} className="results__skeleton" />
+            <div key={i} className="film-grid__skeleton" />
           ))}
         </div>
       )}
@@ -61,7 +61,7 @@ export function SearchResults() {
       )}
 
       {results.status === 'success' && results.data.movies.length > 0 && (
-        <div className="results__grid">
+        <div className="film-grid">
           {results.data.movies.map((movie, index) => (
             <motion.div
               key={movie.id}

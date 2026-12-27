@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import func, select
 
+from app import ratelimit
 from app.models import (
     Block,
     Group,
@@ -460,3 +461,27 @@ def test_recommending_the_same_film_again_and_again_notifies_once(client, db):
         assert call(client, world.member, "PUT", url, json={"recommended": False}).json()["recommended"] is False
     got = call(client, world.owner, "GET", "/me/notifications").json()["items"]
     assert [n["kind"] for n in got] == ["group_recommendation"]
+
+
+def test_someone_blocked_by_the_owner_cannot_join_their_public_group(client, db, world):
+    db.add(Block(blocker_id=world.owner.id, blocked_id=world.outsider.id))
+    db.commit()
+    assert call(client, world.outsider, "POST", f"/groups/{world.id}/join").status_code == 404
+    assert "outsider" not in roles(db, world)
+    assert call(client, world.friend, "POST", f"/groups/{world.id}/join").status_code == 200
+
+
+def test_one_member_cannot_flood_the_others_with_notifications(client, db, world, monkeypatch):
+    monkeypatch.setattr("app.routers.groups.ANNOUNCE", ratelimit.Limit("group_announce:user", 2, 3600))
+    for i in range(4):
+        film = add_movie(db, f"Flood {i}")
+        assert share(client, world, world.member, film.id, recommended=True).status_code == 200
+    got = call(client, world.owner, "GET", "/me/notifications").json()["items"]
+    assert len(got) == 2
+    assert len(films(client, world, world.owner)) >= 4  # added all the same
+
+
+@pytest.mark.parametrize("name", ["\u200b\u200b", "\u3164", "\u202e"])
+def test_a_group_needs_a_name_people_can_see(client, db, name):
+    alice = make_user(db, "alice")
+    assert call(client, alice, "POST", "/groups", json={"name": name}).status_code == 422

@@ -16,10 +16,12 @@ A film diary and discovery site: search any film, keep a watchlist, log what you
 
 - **Every film on TMDB is searchable.** Search covers titles, directors and cast. A query the database hasn't seen falls back to TMDB, and the results are saved, so the catalogue grows as people search.
 - **Accounts:** sign up, log in, and stay signed in for 30 days. Change your password, see your signed-in devices and sign any of them out, or delete the account. Email verification and password reset appear once an email provider is set up.
+- **Cast and actor pages:** every film shows its main actors with photo and character. Each opens a page with a biography and their complete filmography from TMDB, newest first.
+- **Where to watch:** the streaming, rental and purchase services that have a film, per country (from JustWatch through TMDB).
 - **Watchlist:** saved on the server once you're signed in. A guest's list is kept in the browser and merged into the account on sign-in.
 - **Ratings (1–10), reviews, and like/dislike** on every film. Each film page shows a live rating histogram.
 - **Diary:** log the date you watched a film. Logging a film again counts as a rewatch.
-- **Profiles** at `/u/<username>`, showing the diary timeline, reviews and counts, with a profile picture you can crop before uploading.
+- **Profiles** at `/u/<username>`, showing the diary, ratings, reviews, watchlist and counts, with a profile picture you can crop before uploading.
 - **Connections:** find members, send and accept requests, and block people.
 - **Groups:** public or private, with invitations and three roles (owner, admin, member). Members recommend films, keep a shared watchlist, vote, and see each other's opinions and a feed of what's new.
 - **Notifications** inside the site, each kind with its own switch.
@@ -40,7 +42,7 @@ A film diary and discovery site: search any film, keep a watchlist, log what you
 | Auth | Argon2id password hashing, JWT access tokens, rotating refresh tokens in an httpOnly cookie |
 | Files | Pillow for profile pictures, stored in any S3-compatible bucket (boto3) |
 | Frontend | React 19, TypeScript, Vite, React Router, Motion. Plain CSS with design tokens. |
-| Quality | pytest (about 700 tests against a real Postgres), Vitest + Testing Library + MSW, Ruff, oxlint, GitHub Actions CI |
+| Quality | pytest (about 900 tests against a real Postgres), Vitest + Testing Library + MSW, Ruff, oxlint, GitHub Actions CI |
 | Deploy | Vercel (website), Render (API), Neon (Postgres), UptimeRobot (keep-alive and alerts) |
 
 ## Design notes
@@ -75,7 +77,7 @@ These are some of the choices made so the site keeps working under real traffic.
 - **Analytics are computed in SQL**, in one query per section, so nothing is loaded into Python just to count it.
 - **Tests run the real migrations.** Each test runs inside a transaction that is rolled back afterwards. TMDB is faked, so tests never call it.
 
-More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/schema-draft.md](docs/schema-draft.md), [docs/ROADMAP.md](docs/ROADMAP.md).
+More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/schema-draft.md](docs/schema-draft.md), [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Project layout
 

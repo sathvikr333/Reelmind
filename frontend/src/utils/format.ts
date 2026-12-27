@@ -37,3 +37,16 @@ export function localToday(): string {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
+
+/** "Leonardo DiCaprio" -> "LD": stands in for a missing photo. */
+export function initials(name: string): string {
+  // Array.from: some letters take two places in a string; don't cut them in half.
+  const words = name.split(/\s+/).filter(Boolean);
+  return words.slice(0, 2).map((word) => Array.from(word)[0]).join('');
+}
+
+/** Whole years between two ISO dates ("1974-11-11", "2026-11-10" -> 51). */
+export function ageOn(birthday: string, day: string): number {
+  const years = Number(day.slice(0, 4)) - Number(birthday.slice(0, 4));
+  return day.slice(5) < birthday.slice(5) ? years - 1 : years; // birthday still to come
+}

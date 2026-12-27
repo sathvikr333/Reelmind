@@ -47,6 +47,12 @@ LOGIN_IP = ratelimit.Limit("login:ip", 100, WINDOW)
 # gets in, and a botnet is slowed to a crawl.
 LOGIN_EMAIL = ratelimit.Limit("login:email", 50, WINDOW)
 TRIES_PER_IP_UNDER_ATTACK = 3
+# Signing in successfully costs something too: a slow hash and a new session.
+# Without this one account could fill the database and keep the hashing busy.
+SIGN_INS = ratelimit.Limit("login_ok:user", 30, WINDOW)
+# A page renews its session on every reload and every 15 minutes. Each time
+# leaves a row behind, so there is a limit no person reaches.
+REFRESHES = ratelimit.Limit("refresh:user", 1000, 24 * 60 * 60)
 REGISTER_LIMIT = ratelimit.Limit("register:ip", 20, 60 * 60)  # sign-ups per IP per hour
 
 
@@ -85,18 +91,28 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     # Each attempt is counted BEFORE the password check and taken back if it
     # was right. Checking first and counting after would let a hundred
     # simultaneous guesses all pass the check before any is counted.
-    counted = ((LOGIN_EMAIL_IP, f"{body.email}|{ip}"), (LOGIN_IP, ip), (LOGIN_EMAIL, body.email))
-    pair_hits, ip_hits, email_hits = [ratelimit.hit(db, limit, subject) for limit, subject in counted]
+    counted = ((LOGIN_IP, ip), (LOGIN_EMAIL_IP, f"{body.email}|{ip}"), (LOGIN_EMAIL, body.email))
+    if ratelimit.hit(db, *counted[0]) > LOGIN_IP.max_hits:
+        # Stop here: counting every made-up email of a blocked address would
+        # let it add rows for ever.
+        db.commit()
+        security_event("login_blocked", ip=ip, under_attack=False)
+        raise ratelimit.too_many(LOGIN_IP)
+    pair_hits, email_hits = [ratelimit.hit(db, limit, subject) for limit, subject in counted[1:]]
     db.commit()  # counts stay whatever happens next, and the connection is free
     under_attack = email_hits > LOGIN_EMAIL.max_hits
     allowed = TRIES_PER_IP_UNDER_ATTACK if under_attack else LOGIN_EMAIL_IP.max_hits
     # Over the limit, even the right password waits, or guessing could go on.
-    if pair_hits > allowed or ip_hits > LOGIN_IP.max_hits:
+    if pair_hits > allowed:
         security_event("login_blocked", ip=ip, under_attack=under_attack)
         raise ratelimit.too_many(LOGIN_EMAIL_IP)
 
     user = db.scalar(select(User).where(User.email == body.email))
     user_id, password_hash = (user.id, user.password_hash) if user else (None, None)
+    # Only signing in successfully counts here, so nobody else can use it up.
+    if user_id and ratelimit.count(db, SIGN_INS, str(user_id)) >= SIGN_INS.max_hits:
+        db.commit()
+        raise ratelimit.too_many(SIGN_INS)
     db.commit()  # no connection is held while hashing
     # The slow check runs even when the user doesn't exist, and the message is
     # the same either way: neither the time nor the text reveals which emails
@@ -124,6 +140,10 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     if stronger:
         user.password_hash = stronger
     take_back(db, counted)
+    # Counted with the account locked, so many at once can't all slip past.
+    if ratelimit.hit(db, SIGN_INS, str(user.id)) > SIGN_INS.max_hits:
+        db.commit()
+        raise ratelimit.too_many(SIGN_INS)
     return sessions.start(db, user, response, request.headers.get("user-agent"))
 
 
@@ -148,6 +168,9 @@ def refresh(
     user = sessions.lock_user(db, sessions.owner_of(token_hash))
     if user is None:
         raise expired
+    if ratelimit.hit(db, REFRESHES, str(user.id)) > REFRESHES.max_hits:
+        db.commit()
+        raise ratelimit.too_many(REFRESHES)  # not a 401: the session is still good
     used = db.execute(
         update(RefreshToken)
         .where(
@@ -191,7 +214,11 @@ def refresh(
 @router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(response: Response, rm_refresh: str | None = Cookie(default=None), db: Session = Depends(get_db)):
     """End this browser's session. Safe to call when already logged out."""
+    # The cookie is only deleted if it was sent. A form on another website can
+    # post here, but without the cookie (SameSite); answering that with
+    # "delete it" would let any website sign you out.
     if rm_refresh:
+        sessions.clear_refresh_cookie(response)
         # The whole session, not only this token: another tab may have
         # exchanged it a moment ago, and that newer token must die too.
         token_hash = hash_token(rm_refresh)
@@ -201,7 +228,6 @@ def logout(response: Response, rm_refresh: str | None = Cookie(default=None), db
                 db, user.id, db.scalar(select(RefreshToken.session_id).where(RefreshToken.token_hash == token_hash))
             )
         db.commit()
-    sessions.clear_refresh_cookie(response)
     # This tab's access token can't be revoked on its own; it dies within 15
     # minutes, and the frontend forgets it immediately.
 

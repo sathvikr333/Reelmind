@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { logout, toSessionUser, type SessionUser } from '../api/auth';
+import { finishSignOut, logout, toSessionUser, type SessionUser } from '../api/auth';
 import { endSession, getSessionUserId, onSession, refreshSession, SESSION_HINT } from '../api/client';
 import { onTabMessage } from '../api/tabs';
 import { AuthModal } from '../components/Auth/AuthModal';
@@ -85,11 +85,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     const recover = () => {
-      if (reconnectingRef.current && document.visibilityState !== 'hidden') connect();
+      if (document.visibilityState === 'hidden') return;
+      void finishSignOut();
+      if (reconnectingRef.current) connect();
     };
     window.addEventListener('online', recover);
     document.addEventListener('visibilitychange', recover);
 
+    void finishSignOut();
     if (hasHint()) connect();
 
     return () => {

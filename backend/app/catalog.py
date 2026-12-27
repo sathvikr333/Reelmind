@@ -43,9 +43,9 @@ def summary_row(d: dict) -> dict:
         "poster_path": d.get("poster_path"),
         "backdrop_path": d.get("backdrop_path"),
         "popularity": d.get("popularity"),
-        # With no votes TMDB reports 0.0, which is "not rated", not a score of
+        # TMDB's lowest score is 0.5, so 0.0 means "not rated", not a score of
         # zero. NULL sorts it last instead of among the worst films.
-        "vote_average": d.get("vote_average") if votes else None,
+        "vote_average": (d.get("vote_average") or None) if votes else None,
         "vote_count": votes,
     }
 

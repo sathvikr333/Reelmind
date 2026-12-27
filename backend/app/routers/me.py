@@ -9,9 +9,11 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app import ratelimit
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import Movie, User, WatchlistItem
+from app.routers.reviews import CLICKS
 from app.schemas import MovieOut
 
 router = APIRouter(prefix="/me", tags=["me"])
@@ -34,6 +36,7 @@ def list_watchlist(user: User = Depends(get_current_user), db: Session = Depends
 # duplicate or an error.
 @router.put("/watchlist/{movie_id}", status_code=status.HTTP_204_NO_CONTENT)
 def add_to_watchlist(movie_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    ratelimit.enforce(db, CLICKS, user.id)
     if db.get(Movie, movie_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Movie not found")
     # ON CONFLICT DO NOTHING: already saved = nothing to do (UNIQUE user+movie).

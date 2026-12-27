@@ -1,5 +1,5 @@
-import { useState, type KeyboardEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ApiError } from '../api/client';
 import { posterUrl } from '../api/images';
@@ -8,9 +8,9 @@ import {
   deleteDiaryEntry,
   getDiary,
   getProfile,
+  getUserRatings,
   getUserReviews,
   getUserWatchlist,
-  WATCHLIST_LIMIT,
 } from '../api/users';
 import { Avatar } from '../components/Avatar/Avatar';
 import { ComingSoon } from '../components/ComingSoon/ComingSoon';
@@ -27,11 +27,13 @@ import { SpoilerText } from '../components/SpoilerText/SpoilerText';
 import { StarRating } from '../components/StarRating/StarRating';
 import { Tilt } from '../components/Tilt/Tilt';
 import { useAuth } from '../context/authContext';
+import { useWatchlist } from '../context/watchlistContext';
 import { useAsync } from '../hooks/useAsync';
 import { usePaged } from '../hooks/usePaged';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import type { Movie } from '../types/movie';
 import type { Person } from '../types/social';
-import type { DiaryEntry, FilmBrief, Page, Profile, ProfileSection, UserReview } from '../types/user';
+import type { DiaryEntry, FilmBrief, Page, Profile, ProfileSection, UserRating, UserReview } from '../types/user';
 import './UserPage.css';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -43,6 +45,7 @@ const dateFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short
 
 const TABS: { id: ProfileSection; label: string }[] = [
   { id: 'watched', label: 'Diary' },
+  { id: 'ratings', label: 'Ratings' },
   { id: 'reviews', label: 'Reviews' },
   { id: 'watchlist', label: 'Watchlist' },
   { id: 'connections', label: 'Connections' },
@@ -118,13 +121,25 @@ function ProfileView({ initial, onBlocked }: { initial: Profile; onBlocked: () =
   const [fresh, setFresh] = useState<Profile | null>(null);
   const profile = fresh ?? initial;
   const isMe = user?.name.toLowerCase() === profile.username.toLowerCase();
-  const [chosen, setChosen] = useState<ProfileSection>('watched');
+  // In the address, so Back from a film returns to the tab you left.
+  const [search, setSearch] = useSearchParams();
+  const chosen = search.get('tab');
+  const setChosen = (id: ProfileSection) => setSearch({ tab: id }, { replace: true, preventScrollReset: true });
   const [removed, setRemoved] = useState(0); // diary entries deleted on this page
   const [confirmBlock, setConfirmBlock] = useState(false);
   const name = profile.displayName || profile.username;
   const counts = profile.counts;
   const tabs = TABS.filter((t) => profile.visible[t.id]);
   const tab = tabs.find((t) => t.id === chosen)?.id ?? tabs[0]?.id;
+
+  // On a phone the tabs scroll sideways: bring the open one into view.
+  // (scrollIntoView could move the whole page as well.)
+  const stripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = stripRef.current;
+    const button = document.getElementById(`tab-${tab}`);
+    if (strip && button) strip.scrollLeft = button.offsetLeft - strip.offsetLeft - 24;
+  }, [tab]);
 
   const numbers = (
     [
@@ -258,7 +273,7 @@ function ProfileView({ initial, onBlocked }: { initial: Profile; onBlocked: () =
             <p className="user-note">@{profile.username} doesn’t share any part of their profile with you.</p>
           ) : (
             <>
-              <div className="user-tabs" role="tablist" aria-label="Profile sections" onKeyDown={arrows}>
+              <div ref={stripRef} className="user-tabs" role="tablist" aria-label="Profile sections" onKeyDown={arrows}>
                 {tabs.map((t) => (
                   <button
                     key={t.id}
@@ -271,7 +286,7 @@ function ProfileView({ initial, onBlocked }: { initial: Profile; onBlocked: () =
                     className="user-tabs__tab"
                     onClick={() => setChosen(t.id)}
                   >
-                    {t.label}
+                    {isMe && (t.id === 'ratings' || t.id === 'reviews') ? `My ${t.label.toLowerCase()}` : t.label}
                     {tab === t.id && <motion.span layoutId="user-tab-line" className="user-tabs__line" />}
                   </button>
                 ))}
@@ -280,8 +295,9 @@ function ProfileView({ initial, onBlocked }: { initial: Profile; onBlocked: () =
                 {tab === 'watched' && (
                   <Diary username={profile.username} isMe={isMe} onRemoved={() => setRemoved((n) => n + 1)} />
                 )}
+                {tab === 'ratings' && <Ratings username={profile.username} isMe={isMe} />}
                 {tab === 'reviews' && <Reviews username={profile.username} isMe={isMe} />}
-                {tab === 'watchlist' && <Watchlist username={profile.username} />}
+                {tab === 'watchlist' && (isMe ? <MyWatchlist /> : <Watchlist username={profile.username} />)}
                 {tab === 'connections' && <Connections username={profile.username} />}
               </div>
             </>
@@ -315,27 +331,95 @@ function Private({ username, what }: { username: string; what: string }) {
   );
 }
 
-function Watchlist({ username }: { username: string }) {
-  const films = useAsync(() => getUserWatchlist(username), [username]);
+/** Your own list is already in memory, and follows the buttons on the cards. */
+function MyWatchlist() {
+  const { movies, status, retry } = useWatchlist();
+  if (status === 'loading') return <LoadingFilms what="watchlist" />;
+  if (status === 'error') return <ErrorState message="Could not load the watchlist." onRetry={retry} />;
+  if (!movies?.length) return <p className="user-note">Nothing on the watchlist yet.</p>;
+  return <FilmGrid films={movies} />;
+}
 
-  if (films.status === 'loading') return <p className="user-note">Loading watchlist…</p>;
-  if (films.status === 'error') {
-    if (isPrivate(films.error)) return <Private username={username} what="watchlist" />;
-    return <ErrorState message="Could not load the watchlist." onRetry={films.reload} />;
-  }
-  if (films.data.length === 0) return <p className="user-note">Nothing on the watchlist yet.</p>;
+function FilmGrid({ films }: { films: Movie[] }) {
+  return (
+    <ul className="film-grid">
+      {films.map((movie) => (
+        <li key={movie.id}>
+          <MovieCard movie={movie} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Watchlist({ username }: { username: string }) {
+  const { paged, closed } = useSection<Movie>((cursor) => getUserWatchlist(username, cursor), username);
+
+  if (paged.status === 'loading') return <LoadingFilms what="watchlist" />;
+  if (paged.status === 'error') return <ErrorState message="Could not load the watchlist." onRetry={paged.reload} />;
+  if (closed) return <Private username={username} what="watchlist" />;
+  if (paged.items.length === 0) return <p className="user-note">Nothing on the watchlist yet.</p>;
+  // If they add a film while you read, the next page repeats one: show it once.
+  const films = [...new Map(paged.items.map((movie) => [movie.id, movie])).values()];
   return (
     <>
-      <ul className="user-films">
-        {films.data.map((movie) => (
-          <li key={movie.id}>
-            <MovieCard movie={movie} />
+      <FilmGrid films={films} />
+      <ShowMore paged={paged} />
+    </>
+  );
+}
+
+/** Empty frames in the same grid, so nothing jumps when the films arrive. */
+function LoadingFilms({ what }: { what: string }) {
+  return (
+    <>
+      <p className="visually-hidden" role="status">
+        Loading {what}…
+      </p>
+      <div className="film-grid" aria-hidden="true">
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} className="film-grid__skeleton" />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Ratings({ username, isMe }: { username: string; isMe: boolean }) {
+  const { paged, closed } = useSection<UserRating>((cursor) => getUserRatings(username, cursor), username);
+
+  if (paged.status === 'loading') return <LoadingFilms what="ratings" />;
+  if (paged.status === 'error') return <ErrorState message="Could not load ratings." onRetry={paged.reload} />;
+  if (closed) return <Private username={username} what="ratings" />;
+  if (paged.items.length === 0) {
+    return (
+      <p className="user-note">
+        {isMe ? 'No ratings yet. Open any film and choose how many stars it gets.' : 'No ratings yet.'}
+      </p>
+    );
+  }
+  return (
+    <>
+      <ul className="film-grid">
+        {paged.items.map(({ film, rating, ratedOn }) => (
+          <li key={film.id} className="user-rating">
+            <Link to={`/movie/${film.id}`} className="user-rating__link">
+              <span className="user-rating__poster">
+                <Poster film={film} size="w342" />
+              </span>
+              <strong className="user-rating__title">{film.title}</strong>
+            </Link>
+            <p className="user-rating__meta">
+              <StarRating value={rating} />
+              {film.releaseYear && <span>{film.releaseYear}</span>}
+            </p>
+            <p className="user-rating__date">
+              Rated <time dateTime={ratedOn}>{dateFormat.format(new Date(ratedOn))}</time>
+            </p>
           </li>
         ))}
       </ul>
-      {films.data.length === WATCHLIST_LIMIT && (
-        <p className="user-note">Showing the {WATCHLIST_LIMIT} added most recently.</p>
-      )}
+      <ShowMore paged={paged} />
     </>
   );
 }
@@ -361,9 +445,9 @@ function Connections({ username }: { username: string }) {
   );
 }
 
-function Poster({ film }: { film: FilmBrief }) {
+function Poster({ film, size = 'w185' }: { film: FilmBrief; size?: 'w185' | 'w342' }) {
   return film.posterPath ? (
-    <img src={posterUrl(film.posterPath, 'w185')} alt="" loading="lazy" width={185} height={278} />
+    <img src={posterUrl(film.posterPath, size)} alt="" loading="lazy" width={185} height={278} />
   ) : (
     <PosterFallback title={film.title} year={film.releaseYear ? String(film.releaseYear) : null} />
   );

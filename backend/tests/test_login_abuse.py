@@ -1,23 +1,15 @@
 """Password guessing: limits per account and IP, and which IP header to believe."""
 
-import time
-from types import SimpleNamespace
-
 import pytest
+from sqlalchemy import func, select
 from starlette.requests import Request
 
 from app import ratelimit
 from app.config import settings
+from app.models import RateLimitHit
 from tests.helpers_tdd import PASSWORD, cheap_hashing, make_user  # noqa: F401
 
 SECRET = "s" * 40
-
-
-@pytest.fixture(autouse=True)
-def frozen_clock(monkeypatch):
-    """Fixed windows: without this a test could straddle two of them."""
-    now = time.time()
-    monkeypatch.setattr(ratelimit, "time", SimpleNamespace(time=lambda: now))
 
 
 @pytest.fixture(autouse=True)
@@ -139,3 +131,30 @@ def test_ipv6_is_grouped_by_its_64():
 def test_addresses_in_one_ipv6_64_share_the_login_limit(client, db):
     codes = [attempt(client, f"2001:db8:1:2::{i:x}").status_code for i in range(1, 12)]
     assert codes == [401] * 10 + [429]
+
+
+def test_signing_in_successfully_is_limited_too(client, db, monkeypatch):
+    monkeypatch.setattr("app.routers.auth.SIGN_INS", ratelimit.Limit("login_ok:user", 3, 900))
+    make_user(db, "alice", password=PASSWORD)
+    make_user(db, "bob", password=PASSWORD)
+    codes = [attempt(client, f"203.0.113.{i}", PASSWORD).status_code for i in range(5)]
+    assert codes == [200, 200, 200, 429, 429]
+    assert attempt(client, "203.0.113.9", PASSWORD, "bob@example.com").status_code == 200
+
+
+def test_wrong_passwords_do_not_use_up_the_owners_sign_ins(client, db, monkeypatch):
+    monkeypatch.setattr("app.routers.auth.SIGN_INS", ratelimit.Limit("login_ok:user", 3, 900))
+    make_user(db, "alice", password=PASSWORD)
+    for i in range(5):
+        attempt(client, f"198.51.100.{i}")
+    assert attempt(client, "203.0.113.1", PASSWORD).status_code == 200
+
+
+def test_a_blocked_address_adds_no_more_rows(client, db, monkeypatch):
+    monkeypatch.setattr("app.routers.auth.LOGIN_IP", ratelimit.Limit("login:ip", 3, 900))
+    for i in range(3):
+        attempt(client, "203.0.113.1", email=f"u{i}@example.com")
+    before = db.scalar(select(func.count()).select_from(RateLimitHit))
+    codes = [attempt(client, "203.0.113.1", email=f"new{i}@example.com").status_code for i in range(5)]
+    assert codes == [429] * 5
+    assert db.scalar(select(func.count()).select_from(RateLimitHit)) == before

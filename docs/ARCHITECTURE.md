@@ -37,7 +37,7 @@ routers/                one file per area: check input, permissions and rate lim
 models.py ──► PostgreSQL     constraints and triggers are the last line of defence
 ```
 
-Talking to the outside: `tmdb.py`, `catalog.py`, `catalog_fill.py` (films), `storage.py`, `images.py` (pictures) and `mailer.py` (email).
+Talking to the outside: `tmdb.py`, `catalog.py`, `catalog_fill.py` (films), `watch_providers.py` (where to watch), `people_info.py` (actors), `storage.py`, `images.py` (pictures) and `mailer.py` (email).
 
 There is no general "services" layer. Most routes are one query, and a layer that only passes calls along would add files without adding clarity. A shared rule gets its own module as soon as two routes need it.
 
@@ -83,6 +83,10 @@ User ──< Notification
 
 **Searching a film nobody has searched before.** The API returns what the database has, asks TMDB and saves the results. No database connection is held during the TMDB call.
 
+**Opening an actor.** One TMDB call returns the person and every film they acted in. It is checked, compressed and kept in memory for a day, so all pages of the filmography come from that one call. When a page lists films we don't have, only those are saved, so every card can link to a normal film page. Over the daily limits a film is still listed, without a link.
+
+**Where to watch.** TMDB answers for all countries at once, so one call per film serves everybody for 12 hours. When TMDB can't be asked, the answer is 503, not an empty list: "we couldn't check" isn't "nowhere".
+
 ## 5. Rules for changing the code
 
 - **Lock order: groups (lowest id first), then the user, then refresh tokens.** Taking them in another order can deadlock.
@@ -101,6 +105,7 @@ User ──< Notification
 | PostgreSQL for everything, including rate limits | One thing to run, transactions across all of it, free plan | A write per login attempt |
 | Sync SQLAlchemy | Simpler to read and debug; FastAPI runs the routes in threads | At most 40 requests at a time per process |
 | No Redis | Nothing needs it at this size | Caches aren't shared between copies |
+| Actors and streaming services in memory, not in tables | They change often, and nothing of ours refers to them | Asked again after a restart; no "films we have with this actor" query |
 | No job queue | Email and catalogue filling run as background tasks after the response | A restart can lose one; the person can ask for the email again |
 | Own login instead of a provider | The point of the project is to learn it | Security is ours to maintain |
 | Pictures served through the API | The bucket stays private | API traffic; browsers cache pictures for a day |
@@ -108,6 +113,8 @@ User ──< Notification
 | Plain CSS with tokens | Full control over the look, no framework to learn | More CSS to write |
 
 ## 7. Known limits
+
+Security has its own page: [SECURITY.md](SECURITY.md).
 
 - Render's free server has 512 MB of memory. Password hashing and picture decoding are limited so they fit.
 - A film's average and histogram include ratings from private accounts, as anonymous totals. On a film with very few ratings, someone could guess whose they are.

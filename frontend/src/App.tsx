@@ -13,6 +13,7 @@ import { NotFoundPage } from './pages/placeholders';
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 const UserPage = lazy(() => import('./pages/UserPage').then((m) => ({ default: m.UserPage })));
+const PersonPage = lazy(() => import('./pages/PersonPage').then((m) => ({ default: m.PersonPage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const ConnectionsPage = lazy(() => import('./pages/ConnectionsPage').then((m) => ({ default: m.ConnectionsPage })));
 const GroupsPage = lazy(() => import('./pages/GroupsPage').then((m) => ({ default: m.GroupsPage })));
@@ -43,6 +44,7 @@ export default function App() {
               {/* Discover was merged into the home page search; keep old links working. */}
               <Route path="discover" element={<Navigate to="/" replace />} />
               <Route path="movie/:id" element={<MovieDetailsPage />} />
+              <Route path="person/:id" element={<PersonPage />} />
               <Route path="watchlist" element={<WatchlistPage />} />
               <Route path="analytics" element={<AnalyticsPage />} />
               <Route path="profile" element={<ProfilePage />} />

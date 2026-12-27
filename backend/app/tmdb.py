@@ -105,6 +105,18 @@ class TMDBClient:
         and videos (trailer) in the same response: still one request."""
         return self.get_json(f"/movie/{tmdb_id}", append_to_response="credits,videos")
 
+    def watch_providers(self, tmdb_id: int) -> dict:
+        """Where to watch one film: {"IN": {"link": ..., "flatrate": [...]}, ...}."""
+        return self.get_json(f"/movie/{tmdb_id}/watch/providers")["results"]
+
+    def movie_credits(self, tmdb_id: int) -> dict:
+        """Who is in one film: {"cast": [...], "crew": [...]}."""
+        return self.get_json(f"/movie/{tmdb_id}/credits")
+
+    def person(self, person_id: int) -> dict:
+        """One person and, in the same response, every film they are in."""
+        return self.get_json(f"/person/{person_id}", append_to_response="movie_credits")
+
 
 # --- the API's shared client ------------------------------------------------
 

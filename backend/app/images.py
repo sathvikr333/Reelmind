@@ -56,8 +56,11 @@ def make_avatar(data: bytes) -> bytes:
         out = BytesIO()
         flat.save(out, "WEBP", quality=82, method=4)
         return out.getvalue()
-    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
-        # Pillow's various ways to say "this isn't a (whole) image".
-        raise _refuse("That file isn't a JPEG, PNG or WebP picture we can read.")
+    except ApiError:
+        raise
+    except Exception as error:
+        # A broken file can make Pillow fail in many ways (damaged EXIF raises
+        # TypeError or struct.error). Whichever it is, the file is the problem.
+        raise _refuse("That file isn't a JPEG, PNG or WebP picture we can read.") from error
     finally:
         _gate.release()

@@ -17,6 +17,7 @@ from app.routers import (
     me,
     movies,
     notifications,
+    people,
     ratings,
     reviews,
     users,
@@ -57,6 +58,7 @@ app.add_middleware(
 
 # Each router holds one area's endpoints; main.py only plugs them in.
 app.include_router(movies.router)
+app.include_router(people.router)
 app.include_router(auth.router)
 app.include_router(account.router)
 app.include_router(me.router)

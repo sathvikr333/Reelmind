@@ -66,7 +66,32 @@ def test_unknown_email_gets_the_same_answer_and_no_mail(client, db, alice, outbo
     assert [m[0] for m in outbox] == ["alice@example.com"]
 
 
-def test_too_many_mails_stay_silent(client, db, alice, outbox):
+@pytest.fixture
+def no_wait(monkeypatch):
+    """Switch off the five minutes between two reset links."""
+    monkeypatch.setattr("app.routers.account.RESET_AGAIN_AFTER", timedelta(0))
+
+
+def test_a_stranger_cannot_cancel_a_reset_link_by_asking_again(client, db, alice, outbox):
+    ask_reset(client)
+    again = ask_reset(client)
+    assert (again.status_code, again.json()) == (202, {"status": "ok"})  # doesn't say so
+    assert len(outbox) == 1
+    # Five minutes later a new one may be asked for.
+    db.scalar(select(EmailToken)).expires_at -= timedelta(minutes=5, seconds=1)
+    db.commit()
+    ask_reset(client)
+    assert len(outbox) == 2
+    assert confirm(client, token_from(outbox[1])).status_code == 204
+
+
+def test_the_first_reset_link_works_after_someone_asks_again(client, db, alice, outbox):
+    ask_reset(client)
+    ask_reset(client)
+    assert confirm(client, token_from(outbox[0])).status_code == 204
+
+
+def test_too_many_mails_stay_silent(client, db, alice, outbox, no_wait):
     answers = [ask_reset(client) for _ in range(7)]
     assert {(a.status_code, a.text) for a in answers} == {(202, '{"status":"ok"}')}
     assert len(outbox) == 5
@@ -147,7 +172,7 @@ def test_purposes_cannot_be_swapped(client, db, alice, outbox):
 
 
 @pytest.mark.parametrize("purpose", ["reset", "verify"])
-def test_a_new_link_kills_the_old_one(client, db, alice, outbox, purpose):
+def test_a_new_link_kills_the_old_one(client, db, alice, outbox, no_wait, purpose):
     for _ in range(2):
         ask_reset(client) if purpose == "reset" else ask_verify(client, alice)
     old, new = (token_from(m) for m in outbox)

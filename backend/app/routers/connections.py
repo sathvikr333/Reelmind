@@ -9,9 +9,9 @@ simultaneous clicks on both sides end in one consistent state.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app import ratelimit, sessions
 from app.database import get_db
@@ -19,7 +19,7 @@ from app.deps import get_current_user
 from app.errors import ApiError
 from app.models import Block, Connection, GroupInvitation, User
 from app.notifications import forget, notify
-from app.people import find_person, find_person_locked, lock_pair, pair, relationship
+from app.people import find_person_locked, lock_pair, pair, relationship
 from app.routers.users import can_request
 from app.schemas import PersonOut, RelationshipOut, RequestOut, RequestsOut
 
@@ -119,6 +119,17 @@ def accept_request(username: str, user: User = Depends(get_current_user), db: Se
     return answer(user, other, row)
 
 
+def end_invitations_between(db: Session, a: User, b: User) -> None:
+    db.execute(
+        delete(GroupInvitation).where(
+            or_(
+                and_(GroupInvitation.inviter_id == a.id, GroupInvitation.invitee_id == b.id),
+                and_(GroupInvitation.inviter_id == b.id, GroupInvitation.invitee_id == a.id),
+            )
+        )
+    )
+
+
 @router.delete("/connections/{username}", response_model=RelationshipOut)
 def end_connection(username: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Cancel your request, decline theirs, or remove a connection: whichever
@@ -133,6 +144,9 @@ def end_connection(username: str, user: User = Depends(get_current_user), db: Se
         forget(db, user.id, actor_id=other.id)
     else:
         db.delete(row)
+        # Only connections can be invited to a group, so an invitation that is
+        # still open ends too: it would let them into a private group.
+        end_invitations_between(db, user, other)
         forget(db, other.id, actor_id=user.id)
     db.commit()
     return answer(user, other, None)
@@ -143,13 +157,19 @@ def end_connection(username: str, user: User = Depends(get_current_user), db: Se
 
 @router.get("/blocks", response_model=list[PersonOut])
 def list_blocks(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    people = db.scalars(
-        select(User)
+    theirs = aliased(Block)
+    rows = db.execute(
+        select(User, exists().where(theirs.blocker_id == User.id, theirs.blocked_id == user.id))
         .join(Block, Block.blocked_id == User.id)
         .where(Block.blocker_id == user.id)
         .order_by(Block.created_at.desc())
     )
-    return [PersonOut.of(p) for p in people]
+    # Someone who blocked you too: only the name you typed yourself, not the
+    # name and picture they are hiding from you.
+    return [
+        PersonOut(username=p.username, display_name=None, avatar_url=None) if hidden else PersonOut.of(p)
+        for p, hidden in rows
+    ]
 
 
 @router.put("/blocks/{username}", status_code=status.HTTP_204_NO_CONTENT)
@@ -159,9 +179,11 @@ def block(username: str, user: User = Depends(get_current_user), db: Session = D
     theirs = select(User.id).where(func.lower(User.username) == username.lower()).scalar_subquery()
     if db.scalar(select(Block).where(Block.blocker_id == user.id, Block.blocked_id == theirs)):
         return  # already done
-    # Someone who blocked you is a 404 here like everywhere else: any other
-    # answer would tell you about the block.
-    other = find_person(db, user, username)
+    # Looked up without the block filter: someone who blocked you first can be
+    # blocked too. Otherwise they alone would decide when contact reopens.
+    other = db.scalar(select(User).where(User.id == theirs))
+    if other is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such user")
     if other.id == user.id:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "You can't block yourself.")
     lock_pair(db, user.id, other.id)
@@ -174,14 +196,7 @@ def block(username: str, user: User = Depends(get_current_user), db: Session = D
             Connection.user_low_id == low, Connection.user_high_id == high, Connection.status != "declined"
         )
     )
-    db.execute(
-        delete(GroupInvitation).where(
-            or_(
-                and_(GroupInvitation.inviter_id == user.id, GroupInvitation.invitee_id == other.id),
-                and_(GroupInvitation.inviter_id == other.id, GroupInvitation.invitee_id == user.id),
-            )
-        )
-    )
+    end_invitations_between(db, user, other)
     forget(db, user.id, actor_id=other.id)
     forget(db, other.id, actor_id=user.id)
     db.commit()
