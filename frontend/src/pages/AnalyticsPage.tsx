@@ -1,16 +1,20 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { motion } from 'motion/react';
+import { ApiError } from '../api/client';
 import { posterUrl } from '../api/images';
 import { getDiary, getStats } from '../api/users';
 import { BarChart } from '../components/BarChart/BarChart';
 import { ComingSoon } from '../components/ComingSoon/ComingSoon';
+import { ErrorState } from '../components/ErrorState/ErrorState';
+import { WakingNotice } from '../components/ErrorState/WakingNotice';
 import { FilterChip } from '../components/FilterChip/FilterChip';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader/PageHeader';
 import { PosterFallback } from '../components/PosterFallback/PosterFallback';
 import { useAuth } from '../context/authContext';
 import { useAsync } from '../hooks/useAsync';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { formatRating } from '../utils/format';
 import './AnalyticsPage.css';
 
@@ -58,11 +62,12 @@ function Panel({ title, sub, wide, children }: { title: string; sub: string; wid
 */
 export function AnalyticsPage() {
   const { username: fromUrl } = useParams();
-  const { user, checking, openAuth } = useAuth();
+  const { user, checking, reconnecting, openAuth } = useAuth();
   const username = fromUrl ?? user?.name ?? null;
+  useDocumentTitle(fromUrl ? `@${fromUrl} statistics` : 'Analytics');
 
   if (!username) {
-    if (checking) return <section className="page analytics" aria-busy="true" />;
+    if (checking || reconnecting) return <section className="page analytics" aria-busy="true" />;
     return (
       <section className="page analytics">
         <PageHeader eyebrow="Analytics" title="Your year in film" />
@@ -84,20 +89,29 @@ export function AnalyticsPage() {
 
 function Statistics({ username, isMe }: { username: string; isMe: boolean }) {
   const [year, setYear] = useState<number | undefined>(undefined);
-  const stats = useAsync(() => getStats(username, year), [username, year]);
+  const viewer = useAuth().user?.id; // what you may see depends on who you are
+  const stats = useAsync(() => getStats(username, year), [username, year, viewer]);
   // Years with entries come from the all-time answer, so the chips don't
   // shrink to one year after you pick it.
-  const allTime = useAsync(() => getStats(username), [username]);
-  const recent = useAsync(() => getDiary(username), [username]);
+  const allTime = useAsync(() => getStats(username), [username, viewer]);
+  const recent = useAsync(() => getDiary(username), [username, viewer]);
 
   const years = allTime.status === 'success' ? allTime.data.perYear.map((y) => y.year) : [];
   const whose = isMe ? 'Your' : `@${username}’s`;
+  // Sections not shared with you come back as zeros: say so, don't draw them.
+  const hidden = stats.status === 'success' ? stats.data.hidden : [];
+  const watched = !hidden.includes('watched');
+  const rated = !hidden.includes('ratings');
+  const reviewed = !hidden.includes('reviews');
+  const hiddenNames = [!watched && 'watched films and diary', !rated && 'ratings', !reviewed && 'reviews']
+    .filter(Boolean)
+    .join(', ');
 
-  if (stats.status === 'error' && allTime.status === 'error') {
+  if (stats.status === 'error' && stats.error instanceof ApiError && stats.error.status === 404) {
     return (
-      <ComingSoon eyebrow="404" title="No statistics">
+      <ComingSoon eyebrow="404" title="No such member">
         <p>
-          There’s no member called @{username}, or the server is down. <Link to="/">Back to home</Link>
+          Nobody here goes by @{username}. <Link to="/">Back to home</Link>
         </p>
       </ComingSoon>
     );
@@ -127,12 +141,28 @@ function Statistics({ username, isMe }: { username: string; isMe: boolean }) {
           {Array.from({ length: 5 }, (_, i) => (
             <div key={i} className="stat stat--skeleton" />
           ))}
+          <WakingNotice />
         </div>
       )}
 
-      {stats.status === 'error' && <p className="analytics__note">Could not load the statistics.</p>}
+      {stats.status === 'error' && (
+        <ErrorState
+          message="Could not load the statistics."
+          onRetry={() => {
+            stats.reload();
+            allTime.reload();
+            recent.reload();
+          }}
+        />
+      )}
 
-      {stats.status === 'success' && stats.data.diaryEntries === 0 && stats.data.ratingsCount === 0 && (
+      {hiddenNames && (
+        <p className="analytics__note analytics__empty">
+          Not shared with you by @{username}: {hiddenNames}.
+        </p>
+      )}
+
+      {stats.status === 'success' && watched && rated && stats.data.diaryEntries === 0 && stats.data.ratingsCount === 0 && (
         <p className="analytics__note analytics__empty">
           {isMe ? (
             <>
@@ -147,61 +177,82 @@ function Statistics({ username, isMe }: { username: string; isMe: boolean }) {
       {stats.status === 'success' && (
         <>
           <div className="analytics__stats">
-            <Stat index={0} label="Films watched" value={stats.data.filmsWatched.toLocaleString('en')} note={`${stats.data.diaryEntries} diary entries`} />
-            <Stat
-              index={1}
-              label="Hours watched"
-              value={(Math.round(stats.data.watchMinutes / 6) / 10).toLocaleString('en')}
-              note={stats.data.entriesWithoutRuntime ? `${stats.data.entriesWithoutRuntime} without a known runtime` : undefined}
-            />
-            <Stat index={2} label="Rewatches" value={String(stats.data.rewatches)} />
-            <Stat
-              index={3}
-              label="Average rating"
-              value={formatRating(stats.data.averageRating)}
-              note={stats.data.ratingsCount ? `from ${stats.data.ratingsCount} ratings` : 'no ratings yet'}
-            />
-            <Stat index={4} label="Reviews written" value={String(stats.data.reviewsCount)} />
+            {watched && (
+              <>
+                <Stat
+                  index={0}
+                  label="Films watched"
+                  value={stats.data.filmsWatched.toLocaleString('en')}
+                  note={`${stats.data.diaryEntries} diary entries`}
+                />
+                <Stat
+                  index={1}
+                  label="Hours watched"
+                  value={(Math.round(stats.data.watchMinutes / 6) / 10).toLocaleString('en')}
+                  note={
+                    stats.data.entriesWithoutRuntime
+                      ? `${stats.data.entriesWithoutRuntime} without a known runtime`
+                      : undefined
+                  }
+                />
+                <Stat index={2} label="Rewatches" value={String(stats.data.rewatches)} />
+              </>
+            )}
+            {rated && (
+              <Stat
+                index={3}
+                label="Average rating"
+                value={formatRating(stats.data.averageRating)}
+                note={stats.data.ratingsCount ? `from ${stats.data.ratingsCount} ratings` : 'no ratings yet'}
+              />
+            )}
+            {reviewed && <Stat index={4} label="Reviews written" value={String(stats.data.reviewsCount)} />}
           </div>
 
           <div className="analytics__grid">
-            <Panel
-              wide
-              title="Watch activity"
-              sub={year ? `Diary entries per month in ${year}` : 'Diary entries per month, last 12 months'}
-            >
-              <BarChart
-                data={stats.data.perMonth.map((m) => ({
-                  label: shortMonth.format(new Date(`${m.month}-01`)),
-                  value: m.entries,
-                }))}
-                unit="watches"
-                summary="Bar chart of diary entries per month."
-              />
-            </Panel>
-
-            <Panel title="Favourite genres" sub="Films per genre (a film counts in each of its genres)">
-              {stats.data.topGenres.length ? (
+            {watched && (
+              <Panel
+                wide
+                title="Watch activity"
+                sub={year ? `Diary entries per month in ${year}` : 'Diary entries per month, last 12 months'}
+              >
                 <BarChart
-                  orientation="horizontal"
-                  data={stats.data.topGenres.map((g) => ({ label: g.genre, value: g.films }))}
-                  unit="films"
-                  summary="Bar chart of the most watched genres."
+                  data={stats.data.perMonth.map((m) => ({
+                    label: shortMonth.format(new Date(`${m.month}-01`)),
+                    value: m.entries,
+                  }))}
+                  unit="watches"
+                  summary="Bar chart of diary entries per month."
                 />
-              ) : (
-                <p className="analytics__note">No genres yet.</p>
-              )}
-            </Panel>
+              </Panel>
+            )}
 
-            <Panel title="How they rate" sub="Ratings from 1 to 10 (all time)">
-              <BarChart
-                data={stats.data.ratingDistribution.map((n, i) => ({ label: String(i + 1), value: n }))}
-                unit="ratings"
-                summary="Bar chart of how many films got each rating."
-              />
-            </Panel>
+            {watched && (
+              <Panel title="Favourite genres" sub="Films per genre (a film counts in each of its genres)">
+                {stats.data.topGenres.length ? (
+                  <BarChart
+                    orientation="horizontal"
+                    data={stats.data.topGenres.map((g) => ({ label: g.genre, value: g.films }))}
+                    unit="films"
+                    summary="Bar chart of the most watched genres."
+                  />
+                ) : (
+                  <p className="analytics__note">No genres yet.</p>
+                )}
+              </Panel>
+            )}
 
-            {stats.data.perYear.length > 1 && !year && (
+            {rated && (
+              <Panel title="How they rate" sub="Ratings from 1 to 10 (all time)">
+                <BarChart
+                  data={stats.data.ratingDistribution.map((n, i) => ({ label: String(i + 1), value: n }))}
+                  unit="ratings"
+                  summary="Bar chart of how many films got each rating."
+                />
+              </Panel>
+            )}
+
+            {watched && stats.data.perYear.length > 1 && !year && (
               <Panel title="By year" sub="Diary entries per year">
                 <BarChart
                   data={[...stats.data.perYear].reverse().map((y) => ({ label: String(y.year), value: y.entries }))}
@@ -211,42 +262,46 @@ function Statistics({ username, isMe }: { username: string; isMe: boolean }) {
               </Panel>
             )}
 
-            <Panel title="Recently watched" sub="The latest diary entries">
-              {recent.status === 'success' && recent.data.items.length > 0 ? (
-                <ul className="recent">
-                  {recent.data.items.slice(0, 6).map((entry) => (
-                    <li key={entry.id}>
-                      <Link to={`/movie/${entry.film.id}`} className="recent__row">
-                        {entry.film.posterPath ? (
-                          <img src={posterUrl(entry.film.posterPath, 'w185')} alt="" loading="lazy" width={40} height={60} />
-                        ) : (
-                          <span className="recent__fallback">
-                            <PosterFallback title={entry.film.title} />
+            {watched && (
+              <Panel title="Recently watched" sub="The latest diary entries">
+                {recent.status === 'error' ? (
+                  <ErrorState message="Could not load the latest entries." onRetry={recent.reload} />
+                ) : recent.status === 'success' && recent.data.items.length > 0 ? (
+                  <ul className="recent">
+                    {recent.data.items.slice(0, 6).map((entry) => (
+                      <li key={entry.id}>
+                        <Link to={`/movie/${entry.film.id}`} className="recent__row">
+                          {entry.film.posterPath ? (
+                            <img src={posterUrl(entry.film.posterPath, 'w185')} alt="" loading="lazy" width={40} height={60} />
+                          ) : (
+                            <span className="recent__fallback">
+                              <PosterFallback title={entry.film.title} />
+                            </span>
+                          )}
+                          <span className="recent__text">
+                            <strong>{entry.film.title}</strong>
+                            <small>
+                              {entry.film.releaseYear ? `${entry.film.releaseYear} · ` : ''}watched {shortDate.format(new Date(entry.watchedOn))}
+                              {entry.rewatch ? ' · rewatch' : ''}
+                            </small>
                           </span>
-                        )}
-                        <span className="recent__text">
-                          <strong>{entry.film.title}</strong>
-                          <small>
-                            {entry.film.releaseYear ? `${entry.film.releaseYear} · ` : ''}watched {shortDate.format(new Date(entry.watchedOn))}
-                            {entry.rewatch ? ' · rewatch' : ''}
-                          </small>
-                        </span>
-                        {entry.rating !== null && (
-                          <span className="recent__rating">
-                            <Icon name="star" /> {entry.rating}
-                          </span>
-                        )}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="analytics__note">{recent.status === 'loading' ? 'Loading…' : 'No diary entries yet.'}</p>
-              )}
-              <Link to={`/u/${username}`} className="btn btn--link analytics__more">
-                Full diary <Icon name="arrow-right" />
-              </Link>
-            </Panel>
+                          {entry.rating !== null && (
+                            <span className="recent__rating">
+                              <Icon name="star" /> {entry.rating}
+                            </span>
+                          )}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="analytics__note">{recent.status === 'loading' ? 'Loading…' : 'No diary entries yet.'}</p>
+                )}
+                <Link to={`/u/${username}`} className="btn btn--link analytics__more">
+                  Full diary <Icon name="arrow-right" />
+                </Link>
+              </Panel>
+            )}
           </div>
         </>
       )}

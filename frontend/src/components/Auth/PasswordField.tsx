@@ -28,19 +28,18 @@ export function PasswordField({ label, value, onChange, onBlur, error, autoCompl
           onBlur={onBlur}
           autoComplete={autoComplete}
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
+          aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
         />
         <button
           type="button"
           className="auth-field__toggle"
           onClick={() => setVisible((v) => !v)}
-          aria-label={visible ? 'Hide password' : 'Show password'}
-          aria-pressed={visible}
+          aria-label={`${visible ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
         >
           <Icon name={visible ? 'eye-off' : 'eye'} />
         </button>
       </div>
-      {hint && !error && <small>{hint}</small>}
+      {hint && !error && <small id={`${id}-hint`}>{hint}</small>}
       {error && (
         <em id={`${id}-error`} role="alert">
           {error}

@@ -9,13 +9,18 @@ interface NavItem {
   to: string;
   label: string;
   icon: IconName;
+  /** Phones show five tabs; the rest is in the account menu. */
+  wideOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Home', icon: 'home' },
   { to: '/watchlist', label: 'Watchlist', icon: 'bookmark' },
+  { to: '/groups', label: 'Groups', icon: 'film' },
+  { to: '/connections', label: 'Connections', icon: 'users', wideOnly: true },
   { to: '/analytics', label: 'Analytics', icon: 'chart' },
   { to: '/profile', label: 'Profile', icon: 'user' },
+  { to: '/settings', label: 'Settings', icon: 'settings', wideOnly: true },
 ];
 
 /*
@@ -43,7 +48,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
             key={item.to}
             to={item.to}
             end={item.to === '/'}
-            className={({ isActive }) => `sidebar__link${isActive ? ' is-active' : ''}`}
+            className={({ isActive }) => `sidebar__link${isActive ? ' is-active' : ''}${item.wideOnly ? ' sidebar__link--wide' : ''}`}
             title={collapsed ? item.label : undefined}
           >
             {({ isActive }) => (
@@ -60,8 +65,9 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                 <Icon name={item.icon} className="sidebar__icon" />
                 <span className="sidebar__label">{item.label}</span>
                 {item.to === '/watchlist' && ids.length > 0 && (
-                  <span className="sidebar__count" aria-label={`${ids.length} saved`}>
+                  <span className="sidebar__count">
                     {ids.length}
+                    <span className="visually-hidden"> saved</span>
                   </span>
                 )}
               </>

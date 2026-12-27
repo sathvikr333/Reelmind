@@ -5,10 +5,14 @@ import '@fontsource/bebas-neue';
 import '@fontsource-variable/bricolage-grotesque';
 import './styles/tokens.css';
 import './styles/global.css';
+import './styles/forms.css';
 import App from './App';
+import { ErrorBoundary } from './components/ErrorBoundary/ErrorBoundary';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );

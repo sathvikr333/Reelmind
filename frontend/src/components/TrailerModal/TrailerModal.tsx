@@ -1,3 +1,4 @@
+import { usePreferences } from '../../context/preferencesContext';
 import { Modal } from '../Modal/Modal';
 import type { Movie } from '../../types/movie';
 import './TrailerModal.css';
@@ -9,13 +10,15 @@ interface TrailerModalProps {
 
 /* Plays a YouTube trailer. youtube-nocookie avoids tracking cookies until play. */
 export function TrailerModal({ movie, onClose }: TrailerModalProps) {
+  const { preferences } = usePreferences();
+  const autoplay = preferences.autoplayTrailers ? 1 : 0;
   return (
     <Modal open={movie !== null} onClose={onClose} label={movie ? `${movie.title} trailer` : 'Trailer'}>
       {movie && (
         <figure className="trailer">
           <div className="trailer__frame">
             <iframe
-              src={`https://www.youtube-nocookie.com/embed/${movie.trailerKey}?autoplay=1&rel=0&modestbranding=1`}
+              src={`https://www.youtube-nocookie.com/embed/${movie.trailerKey}?autoplay=${autoplay}&rel=0&modestbranding=1`}
               title={`${movie.title} trailer`}
               allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
               allowFullScreen

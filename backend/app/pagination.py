@@ -27,6 +27,9 @@ def decode(cursor: str, *types: type) -> tuple:
         parts = base64.urlsafe_b64decode(cursor.encode()).decode().split(SEP)
         if len(parts) != len(types):
             raise ValueError("wrong number of parts")
-        return tuple(t.fromisoformat(p) if t in (date, datetime) else t(p) for t, p in zip(types, parts, strict=True))
+        values = tuple(t.fromisoformat(p) if t in (date, datetime) else t(p) for t, p in zip(types, parts, strict=True))
+        if any(isinstance(v, int) and not 0 <= v < 2**63 for v in values):
+            raise ValueError("id out of range")
+        return values
     except (ValueError, binascii.Error, UnicodeDecodeError):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid cursor")

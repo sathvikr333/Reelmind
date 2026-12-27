@@ -24,3 +24,10 @@ dist/
 # stay on this computer only.
 docs/notes/
 CLAUDE.md
+
+# Database backups hold private data
+*.dump
+*.dump.partial
+
+# Locally stored uploads
+backend/media/

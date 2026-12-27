@@ -4,6 +4,7 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useSearchActions, useSearchFilters } from '../../hooks/useSearchFilters';
 import { Logo } from '../Logo/Logo';
+import { NotificationBell } from '../Notifications/NotificationBell';
 import { SearchBar } from '../SearchBar/SearchBar';
 import { FilterPopover } from './FilterPopover';
 import { ProfileMenu } from './ProfileMenu';
@@ -76,6 +77,7 @@ export function Topbar() {
       </div>
 
       <FilterPopover />
+      <NotificationBell />
       <ProfileMenu />
     </header>
   );

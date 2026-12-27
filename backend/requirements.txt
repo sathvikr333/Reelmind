@@ -1,5 +1,6 @@
 # What the API needs to run (production). Versions are pinned so a deploy
 # installs exactly what was tested; upgrade on purpose, then run the tests.
+-c constraints.txt
 fastapi==0.162.0
 uvicorn[standard]==0.54.0
 SQLAlchemy==2.1.10
@@ -10,3 +11,5 @@ httpx==0.29.0
 argon2-cffi==25.1.0
 PyJWT==2.15.1
 email-validator==2.4.0
+pillow==13.0.0  # checks and re-encodes profile pictures
+boto3==1.45.8  # S3-compatible object storage (profile pictures)

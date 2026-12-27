@@ -1,0 +1,16 @@
+.show-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: var(--space-5);
+  color: var(--c-red);
+}
+
+.show-more:focus {
+  outline: none;
+}
+
+.show-more p {
+  color: var(--c-text-muted);
+}

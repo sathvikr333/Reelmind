@@ -13,6 +13,10 @@
   transition: margin-left 0.5s var(--ease-out);
 }
 
+.shell__main:focus {
+  outline: none;
+}
+
 .shell__sweep {
   position: fixed;
   top: 0;

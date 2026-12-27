@@ -15,8 +15,9 @@
   --c-surface-2: #181818;
   --c-surface-3: #222222;
   --c-text: #f2eee8;
-  --c-text-muted: #9a948c;
-  --c-text-faint: #5f5a55;
+  --c-text-muted: #a7a198;
+  --c-text-faint: #8e8881; /* 4.5:1 or better on every surface */
+  --c-decor: #5f5a55; /* dots, rules and empty stars: never text */
   --c-line: rgba(242, 238, 232, 0.09);
   --c-line-strong: rgba(242, 238, 232, 0.22);
   --c-red-soft: rgba(255, 49, 85, 0.16);

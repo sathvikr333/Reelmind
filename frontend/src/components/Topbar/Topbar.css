@@ -338,3 +338,11 @@ a.popover__who:focus-visible {
   text-align: left;
   cursor: pointer;
 }
+
+/* Narrowest phones: brand, search and three buttons must still fit 320px. */
+@media (max-width: 360px) {
+  .topbar {
+    gap: 6px;
+    padding: 0 10px;
+  }
+}

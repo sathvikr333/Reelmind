@@ -1,215 +1,119 @@
 # ReelMind Architecture
 
-This document describes where ReelMind is heading and why. We build it one piece at a time, following [ROADMAP.md](ROADMAP.md). Nothing here gets installed until a phase actually needs it.
+How ReelMind works today, why it's built this way, and what was left out on purpose. The day-by-day history is in [ROADMAP.md](ROADMAP.md); how to run and deploy it is in the [README](../README.md).
 
-## 1. What ReelMind does
-
-| Area | Features | When |
-|---|---|---|
-| Discovery | Browse and search movies, filter by genre and year, movie detail pages | **1-week MVP** |
-| Ratings and reviews | Rate (1–10, shown as stars) and review movies, see other people's reviews | **1-week MVP** |
-| Personal | Accounts, watchlist, watched diary | **1-week MVP** |
-| Analytics | Films watched, watch time, top genres, films per month and year, rating distribution | **1-week MVP** |
-| Lists and likes | Custom lists, likes on reviews | MVP stretch |
-| Social | Follow users, groups, activity feed | After the MVP |
-| Recommendations | "Because you liked X", "users like you also liked", trending | After the MVP (simple SQL version is a stretch goal) |
-| AI | Natural-language search ("a slow sci-fi film about loneliness"), review summaries | After the MVP |
-
-The 1-week MVP uses only part of the diagram below: the React frontend, FastAPI, PostgreSQL and TMDB. See [ROADMAP.md](ROADMAP.md).
-
-### MVP shape
+## 1. The parts
 
 ```text
-React + TypeScript (Vite)  --HTTP/JSON + JWT-->  FastAPI  --SQL-->  PostgreSQL
-   frontend/  (deployed to Vercel/Netlify)       backend/           (Render/Railway)
-        |                                            |
-        +--- poster/backdrop images <--- TMDB image CDN      TMDB API ---> seed script
+Browser ──HTTPS──► Vercel ── the website (React, static files)
+                     │
+                     └─ /api/* ─► middleware.ts ─► Render: FastAPI ──► Neon: PostgreSQL
+                                                     │
+                                                     ├──► TMDB          film data
+                                                     ├──► S3 bucket     profile pictures (optional)
+                                                     └──► Brevo         email (optional)
 ```
 
-- The frontend and backend are **separate apps** that talk only over HTTP. The backend must allow the frontend's origin (CORS).
-- Look and feel: dark and cinematic, with a hero banner, horizontal poster rows and hover cards. ReelMind has its own name, logo and colours.
+- The website and the API are **separate apps** that only exchange JSON over HTTP.
+- The browser sees one address. Vercel forwards `/api/*`, so the login cookie is first-party.
+- The API keeps no user data in memory. Everything lives in Postgres, so several copies could run side by side. A few in-memory caches (film lists, "have we asked TMDB this today") only save work, and may differ between copies.
+- The two optional services are off until configured, and the website hides what needs them (`GET /features`).
 
-## 2. Current state (Phase 0)
+## 2. Inside the API
 
 ```text
-Browser / Swagger UI  --->  FastAPI (main.py)  --->  Python dict in memory
-                                                     (lost on restart)
+request
+  │  observability.py   request ID, log line, body size limit
+  ▼
+routers/                one file per area: check input, permissions and rate limits; return a schema
+  │
+  ├─ privacy.py         who may see what, as SQL conditions
+  ├─ people.py          finding a member, relationships, locks on a pair of people
+  ├─ group_rules.py     roles, leaving, handing over ownership
+  ├─ notifications.py   writes notifications in the same transaction as their cause
+  ├─ sessions.py        sign-in sessions and refresh tokens
+  ├─ stats.py           analytics, in SQL
+  ▼
+models.py ──► PostgreSQL     constraints and triggers are the last line of defence
 ```
 
-There's one file, no database and no users. That's intentional.
+Talking to the outside: `tmdb.py`, `catalog.py`, `catalog_fill.py` (films), `storage.py`, `images.py` (pictures) and `mailer.py` (email).
 
-## 3. Target architecture (end state)
+There is no general "services" layer. Most routes are one query, and a layer that only passes calls along would add files without adding clarity. A shared rule gets its own module as soon as two routes need it.
 
-```text
-                        +------------------------+
-                        |  Frontend (React + TS) |
-                        +-----------+------------+
-                                    | HTTPS (JSON)
-                        +-----------v------------+
-                        |   Nginx (reverse proxy |
-                        |    + load balancer)    |
-                        +-----------+------------+
-                                    |
-              +---------------------+---------------------+
-              |                                           |
-     +--------v---------+                       +---------v--------+
-     | FastAPI instance |   ...  (stateless,    | FastAPI instance |
-     |  (API server)    |    many copies)       |  (API server)    |
-     +---+---------+----+                       +----+--------+----+
-         |         |                                 |        |
-         |         +-----------------+---------------+        |
-         |                           |                        |
-+--------v---------------+   +-------v--------+        +------v------+
-| PostgreSQL             |   | Redis          |        | External    |
-| - all core data        |   | - cache        |        | - TMDB API  |
-| - full-text search     |   | - rate limits  |        | - LLM API   |
-| - pgvector (embeddings)|   | - job queue    |        +-------------+
-+--------^---------------+   +-------+--------+
-         |                           |
-         |                   +-------v--------+
-         +-------------------+ Worker         |
-                             | (Celery / ARQ) |
-                             | - movie import |
-                             | - recompute    |
-                             |   recs         |
-                             | - embeddings   |
-                             +----------------+
-```
-
-**Why this shape:**
-
-- **The API servers are stateless.** They keep nothing in memory between requests; all state lives in Postgres or Redis. That's why we can run many copies behind Nginx. (Your current in-memory `reviews` dict breaks this rule. Phase 1 fixes that.)
-- **Postgres is the single source of truth.** ReelMind's data is highly relational (users ↔ ratings ↔ movies ↔ groups). pgvector lets us store AI embeddings in the same database instead of running a separate vector database.
-- **Slow work goes to a worker.** A request should finish in milliseconds. Importing 10,000 movies or retraining recommendations takes minutes, so the API puts a job on a queue and the worker does it.
-- **Redis is the shared fast memory.** It holds caching, rate-limit counters and the job queue, and every API instance sees the same data.
-
-## 4. Inside the backend: layers
-
-When `main.py` grows (Phase 2), we split it into layers. Each layer has one job and only calls the layer below it.
-
-```text
-HTTP request
-    |
-    v
-routers/     "Which URL and method? Parse input, return output."    (FastAPI)
-    |
-    v
-services/    "What are the business rules?"                       (plain Python)
-    |        e.g. a user can't review the same movie twice
-    v
-db / models  "How is it stored and fetched?"                      (SQLAlchemy)
-    |
-    v
-PostgreSQL
-```
-
-There are two kinds of "model". Beginners often mix them up:
+Two kinds of model are easy to mix up:
 
 | | Pydantic **schemas** | SQLAlchemy **models** |
 |---|---|---|
-| Represents | The shape of API input and output (JSON) | A database table |
-| Example | `ReviewCreate`, `ReviewOut` | `Review` table |
-| Why separate | The API shouldn't expose everything the database stores, such as `password_hash` | |
+| Represents | JSON going in and out | A database table |
+| Why separate | The API must not expose everything that's stored, such as `password_hash` | |
 
-### Target folder structure
-
-```text
-backend/
-├── app/
-│   ├── main.py            # creates the app, includes routers
-│   ├── config.py          # settings from environment variables
-│   ├── database.py        # engine and session setup
-│   ├── models/            # SQLAlchemy tables
-│   ├── schemas/           # Pydantic request/response shapes
-│   ├── routers/           # endpoints: movies, reviews, auth, users...
-│   ├── services/          # business logic
-│   ├── workers/           # background jobs (Phase 6)
-│   └── ml/                # recommendation and embedding code (Phase 6+)
-├── migrations/            # Alembic
-├── tests/
-├── requirements.txt
-└── Dockerfile             # Phase 5
-
-frontend/                  # React + TypeScript (Vite), MVP
-├── src/
-│   ├── api/               # functions that call the backend
-│   ├── components/        # poster card, row, hero, star rating...
-│   ├── pages/             # home, browse, movie, login, my list, profile
-│   └── styles/            # design system: colours, type, spacing
-└── package.json
-```
-
-## 5. Data model (draft)
-
-These are the main **entities** and how they relate. You'll design the exact columns, keys and constraints yourself in Phase 1 and later phases. That's part of the learning.
+## 3. Data model
 
 ```text
-MVP:
-User ──< Rating      >── Movie >──< Genre
-User ──< Review      >── Movie
-User ──< WatchlistItem >── Movie
-User ──< DiaryEntry  >── Movie       (a "watched on <date>" log)
-
-Later:
-User ──< Follow >── User             (users follow users)
-User ──< GroupMember >── Group
-User ──< List ──< ListItem >── Movie (custom lists, stretch)
-RefreshToken >── User
-MovieEmbedding ── Movie              (AI search)
+User ──< Rating, Review, MovieReaction, WatchlistItem, DiaryEntry >── Movie >──< Genre
+User ──< RefreshToken, EmailToken
+User ──< Connection >── User        one row per pair, lower id first
+User ──< Block >── User
+Group ──< GroupMember >── User      owner, admin or member; one owner per group
+Group ──< GroupInvitation, GroupBan >── User
+Group ──< GroupMovie >── Movie      recommended or on the shared watchlist
+GroupMovie ──< GroupMovieVote >── User
+Group ──< GroupEvent                the feed
+User ──< Notification
 ```
 
-`A ──< B` means "one A has many B".
+`A ──< B` means "one A has many B". The migrations in `backend/migrations/` are the source of truth.
 
-Questions you'll answer on Day 1:
-- Are Rating, Review and DiaryEntry really separate tables, or could some be one? What are the trade-offs?
-- What uniquely identifies a rating? Can a user rate the same movie twice?
-- Movie ↔ Genre is many-to-many. How do you store that in tables?
-- What should happen to a user's reviews when the user deletes their account?
+- **Connections go both ways,** unlike following. Storing the pair as (lower id, higher id) with a unique key makes it impossible to have two rows for the same two people.
+- **Privacy settings are columns, preferences are JSON.** Privacy is used in `WHERE` clauses and needs CHECK constraints. Preferences are only read back whole, so a new one needs no migration.
+- **Film counters** (ratings, reviews, likes) are kept by triggers, so they can't drift from the rows.
 
-## 6. Key request flows
+## 4. How the important flows work
 
-**Submit a review (Phase 3+)**
-1. The client sends `POST /reviews` with a JWT in the `Authorization` header.
-2. The router checks the token, which gives us the user, and validates the body with Pydantic.
-3. The service checks the business rules (movie exists, no duplicate review).
-4. The database inserts the row in a transaction; constraints are the last line of defence.
-5. The API returns `201` with the created review.
+**Signing in.** The attempt is counted first, then the password is checked, and a correct one takes the count back. The answer holds a 15-minute access token, which the website keeps in memory, and a 30-day refresh cookie that scripts can't read. Each refresh replaces the cookie. If an old one is used again later, someone copied it, and all the user's sessions end.
 
-**Get recommendations (Phase 6+)**
-1. The client sends `GET /recommendations`.
-2. The API checks Redis. If the answer is cached, it returns immediately.
-3. If not, it reads the user's precomputed recommendations from Postgres, caches them in Redis and returns them.
-4. Separately, the worker recomputes recommendations on a schedule or when the user rates enough new movies.
+**Losing the connection isn't signing out.** The website forgets the user only when the server says the session is over. If the server can't be reached, it keeps trying.
 
-## 7. Cross-cutting concerns
+**Reading someone's data.** The route adds `visible(viewer, section)` to the query. It is true for your own data. Otherwise there must be no block between you, and both the profile and that section must be open to you.
 
-| Concern | Approach | Arrives in |
+**Adding a film to a group.** In one transaction: lock the group, check membership, insert the film, write the feed event and notify members. If any step fails, none of it happened.
+
+**Uploading a picture.** The browser crops and shrinks it. The server checks the size from the header before decoding, rebuilds the image as a 320-pixel WebP, stores it under a new random name, points the user at it, then deletes the old file. A new name each time means browsers can cache pictures safely.
+
+**Searching a film nobody has searched before.** The API returns what the database has, asks TMDB and saves the results. No database connection is held during the TMDB call.
+
+## 5. Rules for changing the code
+
+- **Lock order: groups (lowest id first), then the user, then refresh tokens.** Taking them in another order can deadlock.
+- **Never hold a database connection while waiting** for TMDB, a password hash or an upload. The pool is small.
+- **Every route that returns someone's data goes through `privacy.py`.**
+- **Never write the film counters from Python.** The triggers own them.
+- **Pages of a list use cursors**, not page numbers.
+- **Errors are always `{"detail": ...}`,** with a `code` when the website has to react to a specific case.
+- **Migrations add before they remove.** The old API is still serving while a migration runs.
+- **The API and the website deploy separately.** A new website can meet an old API for a few minutes, so change the API in ways old clients survive.
+
+## 6. Decisions
+
+| Choice | Why | What it costs |
 |---|---|---|
-| Configuration and secrets | Environment variables via `pydantic-settings`, `.env` file never committed | Phase 1 |
-| Errors | Consistent `HTTPException` responses with correct status codes | Phase 0 → 2 |
-| Testing | pytest + TestClient, against a separate test database | Phase 2 |
-| Code quality | ruff (lint and format) | Phase 2 |
-| Auth | Argon2 password hashes, short-lived JWT access tokens, refresh tokens stored in the database | Phase 3 |
-| Authorization | Users can only edit or delete their own data | Phase 3 |
-| Security | Input validation, no secrets in code, OWASP Top 10 review at the end of each phase | Every phase |
-| Logging and monitoring | Structured logs → Sentry → Prometheus + Grafana | Phases 5–8 |
+| PostgreSQL for everything, including rate limits | One thing to run, transactions across all of it, free plan | A write per login attempt |
+| Sync SQLAlchemy | Simpler to read and debug; FastAPI runs the routes in threads | At most 40 requests at a time per process |
+| No Redis | Nothing needs it at this size | Caches aren't shared between copies |
+| No job queue | Email and catalogue filling run as background tasks after the response | A restart can lose one; the person can ask for the email again |
+| Own login instead of a provider | The point of the project is to learn it | Security is ours to maintain |
+| Pictures served through the API | The bucket stays private | API traffic; browsers cache pictures for a day |
+| Notifications are fetched, not pushed | No open connections on a free server | They can be a little late |
+| Plain CSS with tokens | Full control over the look, no framework to learn | More CSS to write |
 
-## 8. Tech stack decisions
+## 7. Known limits
 
-| Layer | Choice | Why |
-|---|---|---|
-| Language | Python 3.11+ | You know it, and it's the strongest choice for AI/ML |
-| Framework | FastAPI + Pydantic v2 | Modern, validates input, generates docs automatically |
-| Database | PostgreSQL | Relational data, constraints, transactions, full-text search, pgvector |
-| Data access | Raw SQL first, then SQLAlchemy 2.0 + Alembic | Understand the SQL before letting an ORM write it |
-| Passwords | Argon2 | Current OWASP recommendation |
-| Auth | JWT access tokens + refresh tokens in the database | Fast checks, and logins can still be revoked |
-| Cache, rate limits, queue | Redis | Fast and shared across instances |
-| Background jobs | Celery or ARQ (decided in Phase 6) | Keeps slow work out of requests |
-| Movie data | TMDB API + MovieLens | Metadata and posters, plus real ratings to solve cold start |
-| Recommendations | pandas, scikit-learn, then implicit/surprise | Content-based and collaborative filtering |
-| AI | Sentence embeddings + pgvector, an LLM API | Semantic search without another database |
-| Testing and quality | pytest, ruff, optionally mypy | Industry standard |
-| Containers and CI | Docker Compose, GitHub Actions | Same setup everywhere; tests run on every push |
-| Deployment | Render / Railway / Fly.io, later a VPS with Nginx | Start simple, then learn what those platforms hide |
-| Frontend | React + TypeScript (Vite), built by Claude during the MVP; frontend deployed to Vercel or Netlify | Polished, cinematic UI while your learning time stays on the backend |
+- Render's free server has 512 MB of memory. Password hashing and picture decoding are limited so they fit.
+- A film's average and histogram include ratings from private accounts, as anonymous totals. On a film with very few ratings, someone could guess whose they are.
+- Sign-up says when an email is already registered. Hiding that needs working email.
+- Backups are started by hand and don't include profile pictures.
+
+## 8. Not built yet
+
+Recommendations, "films like this" based on taste, AI search (embeddings with pgvector), custom lists and moderation tools. Redis, a job queue and more servers come when measurements say they're needed.

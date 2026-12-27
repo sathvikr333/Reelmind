@@ -1,0 +1,26 @@
+.connections {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 860px;
+}
+
+.connections__heading {
+  margin-bottom: var(--space-3);
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 1.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.connections__count {
+  color: var(--c-red);
+}
+
+.connections__list > li + li {
+  border-top: 1px solid var(--c-line);
+}
+
+.connections__search .field {
+  margin-bottom: 0;
+}

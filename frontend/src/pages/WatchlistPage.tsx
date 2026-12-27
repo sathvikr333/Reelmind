@@ -2,17 +2,28 @@ import { Link } from 'react-router-dom';
 import { getMoviesByIds } from '../api/movies';
 import { useWatchlist } from '../context/watchlistContext';
 import { useAsync } from '../hooks/useAsync';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { MovieCard } from '../components/MovieCard/MovieCard';
 import { PageHeader } from '../components/PageHeader/PageHeader';
 import { ComingSoon } from '../components/ComingSoon/ComingSoon';
+import { ErrorState } from '../components/ErrorState/ErrorState';
+import { WakingNotice } from '../components/ErrorState/WakingNotice';
 import './WatchlistPage.css';
 
-export function WatchlistPage() {
-  const { ids } = useWatchlist();
-  // Re-fetch whenever the saved ids change (e.g. a card is removed here).
-  const saved = useAsync(() => getMoviesByIds(ids), [ids.join(',')]);
+const films = (n: number) => `${n} ${n === 1 ? 'film' : 'films'}`;
 
-  if (ids.length === 0) {
+export function WatchlistPage() {
+  const { ids, movies, status, pending, retry } = useWatchlist();
+  useDocumentTitle('Watchlist');
+  // Guests only have ids, so their films are fetched here; a signed-in list
+  // already arrived whole. Re-fetches when the ids change.
+  const guest = movies === null && status === 'ready';
+  const fetched = useAsync(
+    () => (guest ? getMoviesByIds(ids) : Promise.resolve({ movies: [], failed: 0 })),
+    [guest, ids.join(',')],
+  );
+
+  if (status === 'ready' && ids.length === 0 && pending === 0) {
     return (
       <ComingSoon eyebrow="Your watchlist" title="Empty reel">
         <p>
@@ -23,19 +34,33 @@ export function WatchlistPage() {
     );
   }
 
+  const shown = movies ?? (fetched.status === 'success' ? fetched.data.movies : []);
+  const loading = status === 'loading' || (guest && fetched.status === 'loading');
+  const someFailed = guest && fetched.status === 'success' && fetched.data.failed > 0;
+
   return (
     <section className="page watchlist">
-      <PageHeader eyebrow="Your watchlist" title={`${ids.length} ${ids.length === 1 ? 'film' : 'films'} to watch`} />
+      <PageHeader eyebrow="Your watchlist" title={ids.length ? `${films(ids.length)} to watch` : 'Your films'} />
 
-      {saved.status === 'success' && (
+      {status === 'error' && <ErrorState message="Could not load your watchlist." onRetry={retry} />}
+      {status === 'ready' && pending > 0 && (
+        <ErrorState message={`${films(pending)} not saved to your account yet.`} onRetry={retry} />
+      )}
+      {someFailed && <ErrorState message="Some films could not be loaded." onRetry={fetched.reload} />}
+
+      {shown.length > 0 && (
         <div className="watchlist__grid">
-          {saved.data.map((movie) => (
+          {shown.map((movie) => (
             <MovieCard key={movie.id} movie={movie} />
           ))}
         </div>
       )}
-      {saved.status === 'loading' && <p className="watchlist__note">Loading your films…</p>}
-      {saved.status === 'error' && <p className="watchlist__note">Could not load your watchlist.</p>}
+      {loading && shown.length === 0 && (
+        <>
+          <p className="watchlist__note">Loading your films…</p>
+          <WakingNotice />
+        </>
+      )}
     </section>
   );
 }

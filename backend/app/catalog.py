@@ -83,7 +83,11 @@ def trailer_key(d: dict) -> str | None:
 
 def sync_genres(db: Session, tmdb_genres: list[dict]) -> None:
     """Make sure every TMDB genre exists here, with its TMDB id."""
-    stmt = insert(Genre).values([{"name": g["name"], "tmdb_id": g["id"]} for g in tmdb_genres])
+    known = genre_map(db)
+    missing = sorted((g["id"], g["name"]) for g in tmdb_genres if g["id"] not in known)
+    if not missing:
+        return  # the normal case: no write, no locks
+    stmt = insert(Genre).values([{"name": name, "tmdb_id": tmdb_id} for tmdb_id, name in missing])
     db.execute(stmt.on_conflict_do_update(index_elements=[Genre.name], set_={"tmdb_id": stmt.excluded.tmdb_id}))
 
 
@@ -111,7 +115,9 @@ def save_summaries(db: Session, results: list[dict]) -> dict[int, int]:
     Adds genre links but never removes any (a summary only has ids, and the
     film may already have its full, authoritative genre list)."""
     # One statement can't upsert the same row twice, so drop repeats first.
-    unique = {d["id"]: d for d in results if d.get("title") and not d.get("adult")}
+    # Sorted: two searches saving the same films at once then lock the rows in
+    # the same order, so they can't deadlock.
+    unique = {d["id"]: d for d in sorted(results, key=lambda d: d["id"]) if d.get("title") and not d.get("adult")}
     if not unique:
         return {}
     ids = _upsert(db, [summary_row(d) for d in unique.values()])
@@ -132,6 +138,10 @@ def save_details(db: Session, d: dict) -> int:
     """Save one film in full; return our movies.id."""
     movie_id = _upsert(db, [details_row(d)])[d["id"]]
 
+    # Details carry genre NAMES too, so a genre we don't know yet is added
+    # instead of silently dropped.
+    if d.get("genres"):
+        sync_genres(db, d["genres"])
     # Replace this film's genre links (TMDB may have re-tagged it).
     db.execute(delete(MovieGenre).where(MovieGenre.movie_id == movie_id))
     genres = genre_map(db)

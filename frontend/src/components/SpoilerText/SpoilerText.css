@@ -1,0 +1,16 @@
+.spoiler {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px dashed var(--c-line-strong);
+  border-radius: var(--radius-m);
+  color: var(--c-text-muted);
+  font-style: italic;
+}
+
+.spoiler button {
+  font-style: normal;
+}

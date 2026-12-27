@@ -1,0 +1,55 @@
+.person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+.person__link {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 44px;
+}
+
+.person__avatar {
+  background: var(--c-surface-3);
+}
+
+.person__text {
+  display: grid;
+  min-width: 0;
+}
+
+.person__text strong,
+.person__text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person__text strong {
+  font-weight: 600;
+}
+
+.person__text small {
+  color: var(--c-text-muted);
+  font-size: 0.85rem;
+}
+
+.person__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@media (hover: hover) {
+  .person__link:hover strong {
+    color: var(--c-red);
+  }
+}

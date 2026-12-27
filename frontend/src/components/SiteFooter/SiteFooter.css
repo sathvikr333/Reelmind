@@ -50,3 +50,12 @@
     animation: none;
   }
 }
+
+.footer__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--c-text-muted);
+  font-size: 0.85rem;
+  text-decoration: underline;
+}

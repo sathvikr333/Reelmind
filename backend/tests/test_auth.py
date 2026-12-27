@@ -145,7 +145,8 @@ def test_two_tabs_refreshing_at_once_is_not_treated_as_theft(client):
     newest = client.cookies.get("rm_refresh")
 
     use_cookie(client, shared)  # tab 2 sent the same cookie a moment later
-    assert client.post("/auth/refresh").status_code == 401
+    late = client.post("/auth/refresh")
+    assert (late.status_code, late.json()["code"]) == (409, "refresh_superseded")  # "try again", not "signed out"
 
     use_cookie(client, newest)  # within the grace window: tab 1's session survives
     assert client.post("/auth/refresh").status_code == 200

@@ -1,0 +1,201 @@
+.settings__layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 760px);
+  gap: 32px;
+  align-items: start;
+}
+
+.settings__nav {
+  display: grid;
+  gap: 4px;
+  position: sticky;
+  top: 90px;
+}
+
+.settings__nav a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-left: 2px solid var(--c-line);
+  color: var(--c-text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Inside the scrolling strip an outer focus ring would be cut off. */
+.settings__nav a:focus-visible {
+  outline-offset: -3px;
+}
+
+.settings__nav a[aria-current='page'] {
+  border-left-color: var(--c-red);
+  background: var(--c-red-soft);
+  color: var(--c-text);
+}
+
+.settings__body {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.settings__title {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 400;
+  text-transform: uppercase;
+}
+
+.settings__heading {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+
+.settings__note {
+  margin-bottom: 12px;
+  color: var(--c-text-muted);
+  font-size: 0.9rem;
+}
+
+.settings__ok {
+  margin: 10px 0;
+  color: var(--c-gold);
+  font-weight: 600;
+}
+
+.settings__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.setting {
+  padding-top: 14px;
+}
+
+.setting .field {
+  margin: 0 0 6px;
+}
+
+.setting .switch {
+  margin: 0;
+}
+
+.setting__hint {
+  color: var(--c-text-faint);
+  font-size: 0.82rem;
+}
+
+.save-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 1.4em;
+  color: var(--c-text-muted);
+  font-size: 0.82rem;
+}
+
+.save-note--saved {
+  color: var(--c-gold);
+}
+
+.save-note--failed {
+  color: var(--c-red);
+}
+
+.save-note svg {
+  width: 14px;
+  height: 14px;
+}
+
+.settings__list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--c-line);
+}
+
+.settings__list {
+  margin-bottom: 12px;
+}
+
+.settings__item {
+  flex: 1;
+  display: grid;
+  min-width: 160px;
+  overflow-wrap: anywhere;
+}
+
+.settings__item small {
+  color: var(--c-text-muted);
+}
+
+.settings__badge {
+  padding: 2px 8px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 999px;
+  color: var(--c-text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.settings__facts dt {
+  color: var(--c-text-faint);
+  font-size: 0.82rem;
+}
+
+.settings__facts dd {
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+
+.settings__form {
+  display: grid;
+  gap: 16px;
+}
+
+.settings__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settings__danger {
+  border-color: rgba(255, 49, 85, 0.4);
+}
+
+@media (pointer: coarse) {
+  .settings__chips .chip {
+    min-height: 44px;
+  }
+}
+
+/* Phones and small tablets: the side list becomes a strip that scrolls. */
+@media (max-width: 960px) {
+  .settings__layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .settings__nav {
+    position: static;
+    display: flex;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+
+  .settings__nav a {
+    flex: none;
+    border-left: 0;
+    border-bottom: 2px solid var(--c-line);
+  }
+
+  .settings__nav a[aria-current='page'] {
+    border-bottom-color: var(--c-red);
+  }
+}

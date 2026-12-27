@@ -167,9 +167,13 @@
     gap: 3px;
     width: auto;
     height: 58px;
-    padding: 0 14px;
+    padding: 0 8px;
     font-size: 0.68rem;
     overflow: visible;
+  }
+
+  .sidebar__link--wide {
+    display: none;
   }
 
   .sidebar__link:hover {

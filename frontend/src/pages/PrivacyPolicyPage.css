@@ -1,0 +1,21 @@
+.policy {
+  max-width: 760px;
+  color: var(--c-text-muted);
+  line-height: 1.7;
+}
+
+.policy h2 {
+  margin: var(--space-6) 0 var(--space-2);
+  color: var(--c-text);
+  font-size: 1.15rem;
+}
+
+.policy ul {
+  padding-left: 20px;
+  list-style: disc;
+}
+
+.policy a {
+  color: var(--c-red);
+  text-decoration: underline;
+}

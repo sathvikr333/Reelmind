@@ -1,5 +1,5 @@
 import type { PointerEvent, ReactNode } from 'react';
-import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'motion/react';
+import { motion, useMotionValue, useReducedMotionConfig, useSpring, useTransform } from 'motion/react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 
 interface TiltProps {
@@ -14,7 +14,7 @@ interface TiltProps {
   poster uses it. It does nothing for touch screens or reduced-motion users.
 */
 export function Tilt({ children, className, degrees = 12 }: TiltProps) {
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReducedMotionConfig();
   const canHover = useMediaQuery('(hover: hover) and (pointer: fine)');
   const px = useMotionValue(0.5);
   const py = useMotionValue(0.5);

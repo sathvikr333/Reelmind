@@ -1,11 +1,12 @@
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env")
+    # extra="ignore": .env may also hold values for scripts, not for the API.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str
 
@@ -54,6 +55,41 @@ class Settings(BaseSettings):
     # in production this mostly matters for local dev.
     cors_origins: str = "http://localhost:5173"
 
+    # --- who is calling (rate limits need the real IP; see ratelimit.client_ip) ---
+    # Shared secret the website's proxy adds to every request it forwards.
+    # Only a request carrying it may tell us the visitor's IP.
+    proxy_secret: str | None = None
+    # True where Cloudflare sits in front of the host (Render): it always
+    # overwrites CF-Connecting-IP, so a client can't fake that header.
+    trust_cloudflare_ip: bool = False
+
+    # Password hashes allowed to run at once. Each needs 64 MB: ten at the
+    # same time take more memory than a 512 MB server has.
+    password_hash_concurrency: int = Field(2, ge=1)
+
+    log_level: str = "INFO"
+    log_format: Literal["text", "json"] = "text"
+    docs_enabled: bool = True  # Swagger at /docs; off in production
+
+    # Where the website lives: used to build the links in emails.
+    public_url: str = "http://localhost:5173"
+    # "off": email features are hidden. "log": print emails (development).
+    email_backend: Literal["off", "log", "brevo"] = "off"
+    email_from: str | None = None
+    brevo_api_key: str | None = None
+
+    # Profile pictures. "local" writes to a folder (development only: hosts
+    # like Render wipe their disk on every deploy). "s3" is any S3-compatible
+    # store, e.g. Neon Object Storage.
+    # "auto": local in development, off in production until "s3" is set up.
+    storage_backend: Literal["auto", "off", "local", "s3"] = "auto"
+    storage_local_dir: str = "media"
+    s3_bucket: str | None = None
+    aws_endpoint_url_s3: str | None = None
+    aws_region: str | None = None
+    aws_access_key_id: str | None = None
+    aws_secret_access_key: str | None = None
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
@@ -64,6 +100,18 @@ class Settings(BaseSettings):
             raise ValueError("COOKIE_SAMESITE=none requires COOKIE_SECURE=true (browsers reject it otherwise)")
         if "*" in self.cors_origin_list:
             raise ValueError("CORS_ORIGINS can't be '*': cookies need an explicit list of origins")
+        if self.storage_backend == "auto":
+            self.storage_backend = "off" if self.cookie_secure else "local"
+        if self.email_backend == "brevo" and not (self.brevo_api_key and self.email_from):
+            raise ValueError("EMAIL_BACKEND=brevo needs BREVO_API_KEY and EMAIL_FROM")
+        if self.email_backend == "log" and self.cookie_secure:
+            raise ValueError("EMAIL_BACKEND=log prints reset links: development only")
+        if self.storage_backend == "s3" and not (
+            self.s3_bucket and self.aws_endpoint_url_s3 and self.aws_access_key_id and self.aws_secret_access_key
+        ):
+            raise ValueError("STORAGE_BACKEND=s3 needs S3_BUCKET, AWS_ENDPOINT_URL_S3 and the AWS_* credentials")
+        if self.proxy_secret is not None and len(self.proxy_secret) < 32:
+            raise ValueError("PROXY_SECRET must be at least 32 characters")
         return self
 
 

@@ -1,43 +1,34 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { AnimatePresence, motion } from 'motion/react';
 import type { SessionUser } from '../api/auth';
-import { getGenres } from '../api/movies';
 import { getProfile, updateProfile } from '../api/users';
-import { FilterChip } from '../components/FilterChip/FilterChip';
+import { AvatarEditor } from '../components/AvatarEditor/AvatarEditor';
+import { ErrorState } from '../components/ErrorState/ErrorState';
+import { WakingNotice } from '../components/ErrorState/WakingNotice';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader/PageHeader';
 import { useAuth } from '../context/authContext';
 import { useAsync } from '../hooks/useAsync';
-import { useLocalStorage } from '../hooks/useLocalStorage';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import './ProfilePage.css';
 
 // Same limits as backend/app/models.py (DISPLAY_NAME_MAX, BIO_MAX).
 const DISPLAY_NAME_MAX = 50;
 const BIO_MAX = 300;
 
-/** Viewing preferences: they belong to this browser, so they stay in localStorage. */
-interface Preferences {
-  favouriteGenres: string[];
-  autoplayTrailers: boolean;
-  hideSpoilers: boolean;
-}
-
-const DEFAULT_PREFS: Preferences = { favouriteGenres: [], autoplayTrailers: true, hideSpoilers: true };
-
 /*
-  Your account settings. The display name and bio are part of your PUBLIC
-  profile, so they are saved on the server (PATCH /users/me) and shown on
-  /u/<username>. Viewing preferences are saved in this browser only.
+  Your public profile: photo, display name and bio, saved on the server and
+  shown on /u/<username>. Account and viewing settings live in /settings.
 */
 export function ProfilePage() {
-  const { user, checking, openAuth } = useAuth();
+  const { user, checking, reconnecting, openAuth } = useAuth();
+  useDocumentTitle('Profile');
 
   if (!user) {
     return (
       <section className="page profile">
         <PageHeader eyebrow="Profile" title="Your details" />
-        {!checking && (
+        {!checking && !reconnecting && (
           <div className="profile__guest">
             <p>You’re browsing as a guest. Sign in to set up your profile.</p>
             <div>
@@ -58,21 +49,21 @@ export function ProfilePage() {
 
 function ProfileLoader({ user }: { user: SessionUser }) {
   const profile = useAsync(() => getProfile(user.name), [user.name]);
-  if (profile.status === 'loading') {
+  if (profile.status !== 'success') {
     return (
-      <section className="page profile" aria-busy="true">
+      <section className="page profile" aria-busy={profile.status === 'loading'}>
         <PageHeader eyebrow="Profile" title="Your details" />
+        {profile.status === 'loading' ? (
+          <WakingNotice />
+        ) : (
+          // An empty form here could look like your profile was wiped.
+          <ErrorState message="Couldn’t load your profile from the server." onRetry={profile.reload} />
+        )}
       </section>
     );
   }
-  const data = profile.status === 'success' ? profile.data : undefined;
-  return (
-    <ProfileForm
-      user={user}
-      initial={{ displayName: data?.displayName ?? '', bio: data?.bio ?? '' }}
-      loadFailed={profile.status === 'error'}
-    />
-  );
+  const data = profile.data;
+  return <ProfileForm user={user} initial={{ displayName: data?.displayName ?? '', bio: data?.bio ?? '' }} />;
 }
 
 interface PublicFields {
@@ -80,36 +71,28 @@ interface PublicFields {
   bio: string;
 }
 
-type Status = 'idle' | 'saving' | 'saved';
-
-function ProfileForm({ user, initial, loadFailed }: { user: SessionUser; initial: PublicFields; loadFailed: boolean }) {
+function ProfileForm({ user, initial }: { user: SessionUser; initial: PublicFields }) {
   const [saved, setSaved] = useState<PublicFields>(initial);
   const [draft, setDraft] = useState<PublicFields>(initial);
-  const [prefs, setPrefs] = useLocalStorage<Preferences>('reelmind.preferences', DEFAULT_PREFS);
-  const [status, setStatus] = useState<Status>('idle');
-  const [error, setError] = useState(loadFailed ? 'Couldn’t load your profile from the server.' : '');
-  const genres = useAsync(getGenres, []);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const [error, setError] = useState('');
+  const { updateUser } = useAuth();
 
   const dirty = draft.displayName.trim() !== saved.displayName || draft.bio.trim() !== saved.bio;
 
   function update<K extends keyof PublicFields>(key: K, value: string) {
     setDraft((d) => ({ ...d, [key]: value }));
-    setStatus('idle');
-  }
-
-  function toggleGenre(name: string) {
-    setPrefs((p) => ({
-      ...p,
-      favouriteGenres: p.favouriteGenres.includes(name)
-        ? p.favouriteGenres.filter((g) => g !== name)
-        : [...p.favouriteGenres, name],
-    }));
+    setJustSaved(false);
   }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (saving || !dirty) return;
+    const sent = draft;
     const next = { displayName: draft.displayName.trim(), bio: draft.bio.trim() };
-    setStatus('saving');
+    setSaving(true);
+    setJustSaved(false);
     setError('');
     try {
       // Only the fields that changed are sent (PATCH semantics).
@@ -117,26 +100,27 @@ function ProfileForm({ user, initial, loadFailed }: { user: SessionUser; initial
         ...(next.displayName !== saved.displayName && { displayName: next.displayName }),
         ...(next.bio !== saved.bio && { bio: next.bio }),
       });
+      updateUser({ displayName: next.displayName || null }); // the header changes at once
       setSaved(next);
-      setDraft(next);
-      setStatus('saved');
+      // Tidy up what was sent, but keep anything typed while it was saving.
+      setDraft((d) => ({
+        displayName: d.displayName === sent.displayName ? next.displayName : d.displayName,
+        bio: d.bio === sent.bio ? next.bio : d.bio,
+      }));
+      setJustSaved(true);
     } catch {
       setError('Could not save. Check your connection and try again.');
-      setStatus('idle');
+    } finally {
+      setSaving(false);
     }
   }
-
-  const initials = (draft.displayName.trim() || user.name).slice(0, 2).toUpperCase();
 
   return (
     <section className="page profile">
       <PageHeader eyebrow="Profile" title="Your details" />
 
-      <form className="profile__form" onSubmit={handleSubmit} noValidate>
+      <div className="profile__form">
         <div className="card-panel profile__identity">
-          <div className="profile__avatar" aria-hidden="true">
-            {initials}
-          </div>
           <div>
             <p className="profile__name">{draft.displayName.trim() || user.name}</p>
             <p className="profile__handle">
@@ -145,133 +129,90 @@ function ProfileForm({ user, initial, loadFailed }: { user: SessionUser; initial
           </div>
         </div>
 
-        <fieldset className="card-panel">
-          <legend>Public profile</legend>
+        {/* Outside the form below: its dialog buttons must not submit it. */}
+        <AvatarEditor />
 
-          <label className="field">
-            <span>Display name</span>
-            <input
-              value={draft.displayName}
-              maxLength={DISPLAY_NAME_MAX}
-              onChange={(e) => update('displayName', e.target.value)}
-              placeholder={user.name}
-              autoComplete="name"
-            />
-            <small>Shown instead of your username on your profile. Leave empty to use @{user.name}.</small>
-          </label>
+        <form onSubmit={handleSubmit} noValidate>
+          <fieldset className="card-panel">
+            <legend>Public profile</legend>
 
-          <label className="field">
-            <span>Bio</span>
-            <textarea
-              rows={3}
-              maxLength={BIO_MAX}
-              value={draft.bio}
-              onChange={(e) => update('bio', e.target.value)}
-              placeholder="One line about your taste in film"
-            />
-            <small>
-              {draft.bio.length}/{BIO_MAX}
-            </small>
-          </label>
-
-          <div className="profile__actions">
-            <button type="submit" className="btn btn--primary" disabled={!dirty || status === 'saving'}>
-              {status === 'saving' ? 'Saving…' : 'Save changes'}
-            </button>
-            <button
-              type="button"
-              className="btn btn--ghost"
-              disabled={!dirty || status === 'saving'}
-              onClick={() => {
-                setDraft(saved);
-                setError('');
-              }}
-            >
-              Discard
-            </button>
-            <AnimatePresence>
-              {status === 'saved' && (
-                <motion.span
-                  className="profile__saved"
-                  role="status"
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0 }}
-                >
-                  <Icon name="check" /> Saved
-                </motion.span>
-              )}
-            </AnimatePresence>
-          </div>
-          {error && (
-            <p className="profile__error" role="alert">
-              {error}
-            </p>
-          )}
-        </fieldset>
-
-        <fieldset className="card-panel">
-          <legend>Account</legend>
-
-          <label className="field">
-            <span>Username</span>
-            <input value={user.name} readOnly aria-describedby="username-hint" />
-            <small id="username-hint">Usernames can’t be changed.</small>
-          </label>
-
-          <label className="field">
-            <span>Email</span>
-            <input type="email" value={user.email} readOnly aria-describedby="email-hint" />
-            <small id="email-hint">Private: never shown on your profile.</small>
-          </label>
-        </fieldset>
-
-        <fieldset className="card-panel">
-          <legend>Preferences</legend>
-          <p className="profile__hint">Saved in this browser, straight away.</p>
-
-          <div className="field">
-            <span>Favourite genres</span>
-            <div className="profile__chips">
-              {genres.status === 'success' &&
-                genres.data.map((name) => (
-                  <FilterChip
-                    key={name}
-                    label={name}
-                    active={prefs.favouriteGenres.includes(name)}
-                    onToggle={() => toggleGenre(name)}
-                  />
-                ))}
+            <div className="field">
+              <span>
+                <label htmlFor="display-name">Display name</label>
+              </span>
+              <input
+                id="display-name"
+                value={draft.displayName}
+                maxLength={DISPLAY_NAME_MAX}
+                onChange={(e) => update('displayName', e.target.value)}
+                placeholder={user.name}
+                autoComplete="name"
+                aria-describedby="display-name-hint"
+              />
+              <small id="display-name-hint">
+                Shown instead of your username on your profile. Leave empty to use @{user.name}.
+              </small>
             </div>
-          </div>
 
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={prefs.autoplayTrailers}
-              onChange={(e) => setPrefs((p) => ({ ...p, autoplayTrailers: e.target.checked }))}
-            />
-            <span className="switch__track" aria-hidden="true" />
-            <span>
-              Autoplay trailers
-              <small>Start the trailer as soon as it opens.</small>
-            </span>
-          </label>
+            <div className="field">
+              <span>
+                <label htmlFor="bio">Bio</label>
+              </span>
+              <textarea
+                id="bio"
+                rows={3}
+                maxLength={BIO_MAX}
+                value={draft.bio}
+                onChange={(e) => update('bio', e.target.value)}
+                placeholder="One line about your taste in film"
+                aria-describedby="bio-count"
+              />
+              <small id="bio-count">
+                {draft.bio.length}/{BIO_MAX}
+              </small>
+            </div>
 
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={prefs.hideSpoilers}
-              onChange={(e) => setPrefs((p) => ({ ...p, hideSpoilers: e.target.checked }))}
-            />
-            <span className="switch__track" aria-hidden="true" />
-            <span>
-              Hide spoilers in reviews
-              <small>Blur review text until you tap it.</small>
-            </span>
-          </label>
-        </fieldset>
-      </form>
+            <div className="profile__actions">
+              <button type="submit" className="btn btn--primary" aria-disabled={!dirty || saving || undefined}>
+                {saving ? 'Saving…' : 'Save changes'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                aria-disabled={!dirty || saving || undefined}
+                onClick={() => {
+                  if (!dirty || saving) return;
+                  setDraft(saved);
+                  setError('');
+                }}
+              >
+                Discard
+              </button>
+              <span className="profile__saved" role="status">
+                {justSaved && (
+                  <>
+                    <Icon name="check" /> Saved
+                  </>
+                )}
+              </span>
+            </div>
+            {error && (
+              <p className="profile__error" role="alert">
+                {error}
+              </p>
+            )}
+          </fieldset>
+        </form>
+
+        <div className="card-panel">
+          <p className="profile__hint">
+            Email, password, privacy, notifications and viewing preferences are in Settings.
+          </p>
+          <Link to="/settings" className="btn btn--ghost">
+            Open settings
+          </Link>
+        </div>
+      </div>
     </section>
   );
 }

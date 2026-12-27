@@ -24,4 +24,4 @@ USER api
 EXPOSE 8000
 # Shell form so $PORT (set by most hosts) is expanded; 8000 by default.
 CMD alembic upgrade head && \
-    exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'
+    exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --no-proxy-headers --no-access-log

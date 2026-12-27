@@ -6,23 +6,18 @@ film stored only as a summary gets its full details the first time someone
 opens it. If TMDB is slow or down, users still get what we have.
 """
 
-import logging
-import time
 from datetime import date
 from typing import Literal
 
-import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.orm import Session
 
-from app import catalog
+from app import catalog_fill, ratelimit
 from app.database import get_db
 from app.models import Genre, Movie, MovieGenre
 from app.schemas import MovieOut, MoviePage
 from app.tmdb import TMDBClient, get_tmdb
-
-log = logging.getLogger("reelmind.movies")
 
 router = APIRouter(tags=["movies"])
 
@@ -33,48 +28,6 @@ MAX_LIMIT = 100  # never let one request load the whole table
 MIN_VOTES_TOP_RATED = 200
 
 Sort = Literal["popular", "top_rated", "newest", "upcoming"]
-
-# Queries already sent to TMDB recently: {normalised query: time sent}.
-# Without it, every page view of the same search would call TMDB again.
-# Kept in this process's memory, so it resets on restart and isn't shared
-# between several API processes: Redis is the real-world version.
-SEARCH_CACHE_SECONDS = 24 * 60 * 60
-_searched_recently: dict[str, float] = {}
-
-
-def fill_from_tmdb_search(db: Session, tmdb: TMDBClient | None, q: str) -> None:
-    """Ask TMDB about a search we haven't seen lately, and save the films it
-    finds, so the database query that follows can return them."""
-    key = " ".join(q.lower().split())
-    sent = _searched_recently.get(key)
-    if tmdb is None or (sent is not None and time.time() - sent < SEARCH_CACHE_SECONDS):
-        return
-    try:
-        results = tmdb.search(q)
-    except httpx.HTTPError as error:
-        # Degrade gracefully: the user still gets our own matches.
-        log.warning("TMDB search for %r failed: %s", q, error)
-        return
-    catalog.save_summaries(db, results)
-    db.commit()
-    _searched_recently[key] = time.time()
-
-
-def load_details_if_missing(db: Session, tmdb: TMDBClient | None, movie: Movie) -> Movie:
-    """A film saved from a search has no cast, runtime or trailer yet:
-    fetch them once, the first time someone opens it."""
-    if movie.details_fetched_at is not None or tmdb is None:
-        return movie
-    try:
-        details = tmdb.details(movie.tmdb_id)
-    except httpx.HTTPError as error:
-        log.warning("TMDB details for %s failed: %s", movie.tmdb_id, error)
-        return movie  # show the summary we have
-    catalog.save_details(db, details)
-    db.commit()
-    db.refresh(movie)  # reload the row (and its genres) as just saved
-    return movie
-
 
 # Whitelist: the user picks a NAME, we pick the column. User text never goes
 # into ORDER BY, so it can't become SQL. nulls_last(): Postgres puts NULLs
@@ -144,6 +97,7 @@ def apply_filters(
 
 @router.get("/movies", response_model=MoviePage)
 def list_movies(
+    request: Request,
     # Literal: any other value is rejected with a 422 before this code runs.
     sort: Sort = "popular",
     q: str | None = Query(None, min_length=1, max_length=100, description="Text in the title, director or cast"),
@@ -152,7 +106,7 @@ def list_movies(
     year_to: int | None = Query(None, ge=1870, le=2100),
     min_rating: float | None = Query(None, ge=0, le=10),
     limit: int = Query(20, ge=1, le=MAX_LIMIT),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=100_000),
     db: Session = Depends(get_db),
     tmdb: TMDBClient | None = Depends(get_tmdb),
 ):
@@ -161,7 +115,7 @@ def list_movies(
     A search covers every film on TMDB, not only the ones stored so far."""
     q = q.strip() if q else None
     if q and offset == 0:
-        fill_from_tmdb_search(db, tmdb, q)
+        catalog_fill.fill_from_search(db, tmdb, q, ratelimit.client_ip(request))
     stmt = apply_filters(
         select(Movie),
         sort=sort,
@@ -192,6 +146,7 @@ def list_movies(
 @router.get("/movies/{movie_id}", response_model=MovieOut)
 def get_movie(
     movie_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     tmdb: TMDBClient | None = Depends(get_tmdb),
 ):
@@ -199,7 +154,7 @@ def get_movie(
     movie = db.get(Movie, movie_id)  # looks up by primary key
     if movie is None:
         raise HTTPException(status_code=404, detail="Movie not found")
-    return load_details_if_missing(db, tmdb, movie)
+    return catalog_fill.load_details(db, tmdb, movie, ratelimit.client_ip(request))
 
 
 @router.get("/movies/{movie_id}/similar", response_model=list[MovieOut])

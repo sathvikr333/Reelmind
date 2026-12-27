@@ -1,0 +1,33 @@
+.connect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.connect:empty {
+  display: none;
+}
+
+.connect__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--c-text-muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.connect__state--on {
+  color: var(--c-gold);
+}
+
+.connect__state svg {
+  width: 16px;
+  height: 16px;
+}
+
+.connect__error {
+  flex-basis: 100%;
+  margin: 0;
+}
