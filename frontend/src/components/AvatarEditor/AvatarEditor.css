@@ -1,0 +1,132 @@
+.avatar-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+}
+
+.avatar-editor--over {
+  border-color: var(--c-red);
+  border-style: dashed;
+}
+
+.avatar-editor__picture {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: 2.2rem;
+}
+
+.avatar-editor__main {
+  flex: 1;
+  min-width: 200px;
+}
+
+.avatar-editor__title {
+  font-size: 1.05rem;
+}
+
+.avatar-editor__hint {
+  margin: 4px 0;
+  color: var(--c-text-muted);
+  font-size: 0.88rem;
+}
+
+.avatar-editor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.avatar-editor__file {
+  cursor: pointer;
+}
+
+/* The real input is hidden, so show its keyboard focus on the button. */
+.avatar-editor__file:focus-within {
+  outline: 2px solid var(--c-red);
+  outline-offset: 3px;
+}
+
+.avatar-editor__ok {
+  color: var(--c-gold);
+  font-weight: 600;
+}
+
+.crop {
+  display: grid;
+  gap: 14px;
+  padding: 30px 24px 24px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 18px;
+  background: var(--c-surface-1);
+}
+
+.crop__title {
+  padding-right: 48px;
+  font-size: 1.2rem;
+}
+
+.crop__help {
+  color: var(--c-text-muted);
+  font-size: 0.88rem;
+}
+
+.crop__frame {
+  overflow: hidden;
+  width: min(280px, 100%);
+  margin: 0 auto;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--c-red),
+    0 24px 50px -20px var(--c-red-glow);
+}
+
+.crop__frame canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  cursor: grab;
+  touch-action: none; /* a finger drags the picture, not the page */
+}
+
+/* The ring goes on the frame, outside the photo, where it shows on any picture. */
+.crop__frame canvas:focus-visible {
+  outline: none;
+}
+
+.crop__frame:has(canvas:focus-visible) {
+  outline: 3px solid var(--c-text);
+  outline-offset: 6px;
+}
+
+.crop__moves {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.crop__moves .btn {
+  min-width: 70px;
+  min-height: 44px;
+  justify-content: center;
+}
+
+.crop__zoom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.crop__zoom input {
+  flex: 1;
+  accent-color: var(--c-red);
+}
+
+.crop__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}

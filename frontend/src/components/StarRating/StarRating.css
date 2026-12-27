@@ -13,7 +13,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--c-text-faint);
+  color: var(--c-decor);
   cursor: pointer;
   transition:
     color 0.15s,

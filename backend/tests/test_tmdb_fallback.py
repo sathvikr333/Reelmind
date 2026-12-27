@@ -43,8 +43,8 @@ def details(tmdb_id, title):
 
 @pytest.fixture
 def genres(db):
-    db.add_all([Genre(name="Science Fiction", tmdb_id=878), Genre(name="Action", tmdb_id=28)])
-    db.flush()
+    """Already there: a migration fills the genres table."""
+    assert db.query(Genre).filter_by(tmdb_id=878).one().name == "Science Fiction"
 
 
 @pytest.fixture

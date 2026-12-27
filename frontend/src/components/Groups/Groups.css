@@ -1,0 +1,234 @@
+/* Group cards, the tab bar and the group form. */
+
+.groups__create {
+  margin-top: var(--space-5);
+}
+
+.group-tabs {
+  display: flex;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.group-tabs__tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 48px;
+  border-bottom: 2px solid transparent;
+  color: var(--c-text-muted);
+  font-weight: 600;
+}
+
+.group-tabs__tab:focus-visible {
+  outline-offset: -3px;
+}
+
+.group-tabs__tab[aria-current='page'] {
+  border-bottom-color: var(--c-red);
+  color: var(--c-text);
+}
+
+.group-tabs__count {
+  min-width: 22px;
+  padding: 0 7px;
+  border-radius: 11px;
+  background: var(--c-red);
+  color: var(--c-black);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.groups__search {
+  max-width: 460px;
+}
+
+.group-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--space-5);
+}
+
+.group-card {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.group-card__link {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--c-line);
+  border-radius: 16px;
+  background: var(--c-surface-1);
+  box-shadow: 0 30px 50px -34px rgba(0, 0, 0, 0.95);
+}
+
+.group-cover {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background:
+    radial-gradient(90% 120% at 15% 0%, var(--c-red-soft), transparent 60%),
+    linear-gradient(140deg, var(--c-surface-3), var(--c-black));
+}
+
+.group-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.group-cover__initial {
+  color: var(--c-decor);
+  font-family: var(--font-display);
+  font-size: 5rem;
+  line-height: 1;
+}
+
+.group-card__text {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  gap: 4px;
+  padding: var(--space-7) var(--space-4) var(--space-3);
+  background: linear-gradient(transparent, rgba(5, 5, 5, 0.85) 45%, var(--c-black));
+}
+
+.group-card__name {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 1.8rem;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--space-4);
+  color: var(--c-text-muted);
+  font-size: 0.82rem;
+}
+
+.group-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.group-meta svg {
+  width: 15px;
+  height: 15px;
+}
+
+.group-meta__role {
+  color: var(--c-gold);
+}
+
+.group-card__description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--c-text-muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.group-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Long group names wrap instead of pushing the button off the card. */
+.group-card__actions .btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding-block: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.group-card__from {
+  flex-basis: 100%;
+  color: var(--c-text-muted);
+  font-size: 0.88rem;
+}
+
+.group-card__from a {
+  color: var(--c-text);
+  text-decoration: underline;
+}
+
+.group-choices {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.group-choices legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--c-text-muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.group-choices__option {
+  display: flex;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-3);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-m);
+  cursor: pointer;
+}
+
+.group-choices__option:has(input:checked) {
+  border-color: var(--c-red);
+}
+
+.group-choices__option input {
+  accent-color: var(--c-red);
+}
+
+.group-choices__option span {
+  display: grid;
+}
+
+.group-choices__option small {
+  color: var(--c-text-muted);
+}
+
+.group-cover-field {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.group-cover-field__current {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.group-cover-field__current img {
+  width: 96px;
+  border-radius: 6px;
+}

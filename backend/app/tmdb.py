@@ -21,9 +21,10 @@ def retry_after(response: httpx.Response) -> float:
     """Seconds TMDB asks us to wait. Retry-After may also be an HTTP date
     instead of a number; then we just wait the default."""
     try:
-        return max(float(response.headers.get("Retry-After", 2)), 0)
+        seconds = float(response.headers.get("Retry-After", 2))
     except ValueError:
         return 2
+    return seconds if 0 <= seconds < float("inf") else 2  # not negative, inf or nan
 
 
 class TMDBClient:
@@ -34,8 +35,11 @@ class TMDBClient:
     serves what we already have.
     """
 
-    def __init__(self, token: str, *, retries: int = 5, timeout: float = 20) -> None:
+    def __init__(self, token: str, *, retries: int = 5, timeout: float = 20, max_wait: float = 60) -> None:
         self.retries = retries
+        # Never sleep longer than this, whatever Retry-After says: the server
+        # on the other end must not decide how long our thread is blocked.
+        self.max_wait = max_wait
         # The token goes in a header, never in the URL (URLs end up in logs).
         self._http = httpx.Client(
             base_url=TMDB_API,
@@ -62,6 +66,7 @@ class TMDBClient:
                 response.raise_for_status()  # 4xx/5xx -> HTTPStatusError
                 return response.json()
             except httpx.HTTPStatusError as error:
+                last_error = error
                 status = error.response.status_code
                 # Only 429 and 5xx can succeed on a retry. Others (404 = film
                 # removed, 401 = bad token) would fail the same way every time.
@@ -69,11 +74,15 @@ class TMDBClient:
                     raise
                 wait = retry_after(error.response) if status == 429 else 2**attempt
             except httpx.TransportError as error:
+                last_error = error
                 if last:
                     raise
                 wait = 2**attempt  # back off: 1s, 2s, 4s, 8s
                 # Say so: silent retries made a slow run impossible to explain.
                 log.warning("retry %s in %ss (%s)", path, wait, type(error).__name__)
+            if wait > self.max_wait:
+                # Waiting less than asked would only fail again: give up now.
+                raise last_error
             time.sleep(wait)
         raise AssertionError("unreachable: the last attempt returns or raises")
 
@@ -112,6 +121,7 @@ def get_tmdb() -> TMDBClient | None:
     if not settings.tmdb_read_token:
         return None
     if _api_client is None:
-        # A user is waiting: 2 tries, 5s timeout, then serve what we have.
-        _api_client = TMDBClient(settings.tmdb_read_token, retries=2, timeout=5)
+        # A user is waiting: 2 tries, 4s timeout, at most 1s between them,
+        # then serve what we have.
+        _api_client = TMDBClient(settings.tmdb_read_token, retries=2, timeout=4, max_wait=1)
     return _api_client

@@ -8,7 +8,7 @@
 */
 import type { CommunityStats } from '../types/movie';
 import type { MyFilmState, Reaction, Review, ReviewPage } from '../types/review';
-import { ApiError, apiGet, apiRequest } from './client';
+import { API_URL, ApiError, apiGet, apiRequest } from './client';
 import { toStats, type MovieStatsDto } from './movies';
 
 export const MAX_REVIEW_LENGTH = 5000; // same as REVIEW_MAX_LENGTH in backend/app/models.py
@@ -22,6 +22,8 @@ interface ReviewDto {
   updated_at: string;
   username: string;
   author_rating: number | null;
+  author_avatar_url?: string | null;
+  has_spoilers?: boolean;
 }
 
 function toReview(dto: ReviewDto): Review {
@@ -29,10 +31,12 @@ function toReview(dto: ReviewDto): Review {
     id: dto.id,
     movieId: dto.movie_id,
     username: dto.username,
+    avatarUrl: dto.author_avatar_url ? API_URL + dto.author_avatar_url : null,
     rating: dto.author_rating,
     postedOn: dto.created_at,
     edited: dto.updated_at !== dto.created_at,
     body: dto.body,
+    hasSpoilers: dto.has_spoilers ?? false,
   };
 }
 
@@ -56,20 +60,20 @@ function reviewError(error: unknown): ReviewError {
   return new ReviewError('Could not save your review. Check your connection and try again.');
 }
 
-async function sendReview(path: string, method: 'POST' | 'PATCH', body: string): Promise<Review> {
+async function sendReview(path: string, method: 'POST' | 'PATCH', body: string, hasSpoilers: boolean): Promise<Review> {
   try {
-    return toReview(await apiRequest<ReviewDto>(path, { method, body: { body } }));
+    return toReview(await apiRequest<ReviewDto>(path, { method, body: { body, has_spoilers: hasSpoilers } }));
   } catch (error) {
     throw reviewError(error);
   }
 }
 
-export function createReview(movieId: number, body: string): Promise<Review> {
-  return sendReview(`/movies/${movieId}/reviews`, 'POST', body);
+export function createReview(movieId: number, body: string, hasSpoilers = false): Promise<Review> {
+  return sendReview(`/movies/${movieId}/reviews`, 'POST', body, hasSpoilers);
 }
 
-export function updateReview(reviewId: number, body: string): Promise<Review> {
-  return sendReview(`/reviews/${reviewId}`, 'PATCH', body);
+export function updateReview(reviewId: number, body: string, hasSpoilers = false): Promise<Review> {
+  return sendReview(`/reviews/${reviewId}`, 'PATCH', body, hasSpoilers);
 }
 
 export async function deleteReview(reviewId: number): Promise<void> {

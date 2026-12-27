@@ -1,0 +1,17 @@
+/* A small note that the session is being restored; it never blocks the page. */
+.reconnecting {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--bottom-bar-h) + var(--space-3));
+  z-index: var(--z-sidebar);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-m);
+  background: var(--c-surface-2);
+  font-size: 0.9rem;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}

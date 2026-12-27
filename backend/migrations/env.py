@@ -19,7 +19,8 @@ from app.database import Base
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Otherwise the app's own loggers go silent when tests run migrations.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 
@@ -51,6 +52,11 @@ def run_migrations_online() -> None:
     connectable = create_engine(settings.database_url, poolclass=pool.NullPool)
 
     with connectable.connect() as connection:
+        # A migration that needs a lock on a busy table gives up after 5 s
+        # instead of waiting: while it waits, every later query on that table
+        # queues behind it and the site stops. Run the migration again later.
+        connection.exec_driver_sql("SET lock_timeout = '5s'")
+        connection.commit()  # keep the setting; let Alembic start its own transaction
         context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():

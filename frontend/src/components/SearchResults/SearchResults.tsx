@@ -2,6 +2,8 @@ import { motion } from 'motion/react';
 import { SEARCH_PAGE_SIZE, searchMovies } from '../../api/movies';
 import { useAsync } from '../../hooks/useAsync';
 import { useSearchActions, useSearchFilters } from '../../hooks/useSearchFilters';
+import { ErrorState } from '../ErrorState/ErrorState';
+import { WakingNotice } from '../ErrorState/WakingNotice';
 import { PageHeader } from '../PageHeader/PageHeader';
 import { MovieCard } from '../MovieCard/MovieCard';
 import './SearchResults.css';
@@ -48,7 +50,8 @@ export function SearchResults() {
         </div>
       )}
 
-      {results.status === 'error' && <p className="results__note">Search failed. Please try again.</p>}
+      {results.status === 'loading' && <WakingNotice />}
+      {results.status === 'error' && <ErrorState message="Search failed." onRetry={results.reload} />}
 
       {results.status === 'success' && results.data.total === 0 && (
         <div className="results__empty">

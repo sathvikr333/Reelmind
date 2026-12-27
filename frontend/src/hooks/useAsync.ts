@@ -1,4 +1,4 @@
-import { useEffect, useState, type DependencyList } from 'react';
+import { useCallback, useEffect, useState, type DependencyList } from 'react';
 
 /*
   Runs an async function (like an API call) and tracks its state.
@@ -22,8 +22,12 @@ function sameDeps(a: DependencyList, b: DependencyList): boolean {
   return a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
 }
 
-export function useAsync<T>(load: () => Promise<T>, deps: DependencyList): AsyncState<T> {
+/** `reload()` runs the call again (the "Try again" button). */
+export function useAsync<T>(load: () => Promise<T>, inputs: DependencyList): AsyncState<T> & { reload: () => void } {
   const [result, setResult] = useState<StoredResult<T> | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  const deps = [...inputs, attempt];
 
   useEffect(() => {
     // If the component unmounts (or deps change) before the call finishes,
@@ -52,5 +56,5 @@ export function useAsync<T>(load: () => Promise<T>, deps: DependencyList): Async
 
   // "Loading" is derived, not stored: if the saved result belongs to
   // different inputs (or there is none yet), we are still loading.
-  return result && sameDeps(result.deps, deps) ? result.state : LOADING;
+  return { ...(result && sameDeps(result.deps, deps) ? result.state : LOADING), reload };
 }

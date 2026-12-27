@@ -195,5 +195,7 @@ def test_similar_for_a_missing_movie_is_404(client):
 
 
 def test_genres_are_listed_a_to_z(client, db):
-    add_movie(db, "A", genres=["Western", "Action"])
-    assert client.get("/genres").json() == ["Action", "Western"]
+    add_movie(db, "A", genres=["Zombie", "Anime"])  # besides the ones a migration adds
+    names = client.get("/genres").json()
+    assert names == sorted(names, key=str.lower)  # like the database: "Thriller" before "TV Movie"
+    assert {"Action", "Anime", "Western", "Zombie"} <= set(names)

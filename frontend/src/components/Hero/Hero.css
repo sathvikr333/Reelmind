@@ -148,7 +148,7 @@
   height: 4px;
   margin: 0 14px;
   border-radius: 50%;
-  background: var(--c-text-faint);
+  background: var(--c-decor);
 }
 
 .hero__rating {
@@ -387,4 +387,20 @@
     opacity: 0.85;
     filter: none;
   }
+}
+
+.hero__pause {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 50%;
+}
+
+.hero__pause svg {
+  width: 18px;
+  height: 18px;
 }

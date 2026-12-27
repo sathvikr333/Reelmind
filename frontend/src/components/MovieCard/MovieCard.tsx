@@ -1,6 +1,6 @@
 import { useState, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { motion, useMotionTemplate, useMotionValue, useReducedMotion, useSpring, useTransform } from 'motion/react';
+import { motion, useMotionTemplate, useMotionValue, useReducedMotionConfig, useSpring, useTransform } from 'motion/react';
 import type { Movie } from '../../types/movie';
 import { backdropUrl, posterUrl } from '../../api/images';
 import { formatRating, formatRuntime, joinMeta, localToday, releaseYear } from '../../utils/format';
@@ -25,13 +25,15 @@ interface MovieCardProps {
   poster on the site; `variant` changes its shape without duplicating code.
 */
 export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReducedMotionConfig();
   // Fingers don't hover: a tap would leave the card stuck lifted, so the
   // lift/tilt only runs for a mouse.
   const canHover = useMediaQuery('(hover: hover) and (pointer: fine)');
   const { has, toggle } = useWatchlist();
   const { user, openAuth } = useAuth();
   const [loaded, setLoaded] = useState(false);
+  // The blurred aura is a second copy of the artwork: load it on first use.
+  const [lit, setLit] = useState(false);
   const [marking, setMarking] = useState<'idle' | 'saving' | 'done' | 'error'>('idle');
   const inWatchlist = has(movie.id);
 
@@ -47,7 +49,7 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
     setMarking('saving');
     try {
       await logWatch(movie.id, localToday());
-      toggle(movie.id);
+      toggle(movie, false);
       setMarking('done');
       window.setTimeout(() => setMarking('idle'), 1800);
     } catch {
@@ -86,12 +88,16 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
       : posterUrl(movie.posterPath, variant === 'poster' ? 'w342' : 'w780');
 
   return (
-    <article className={`card card--${variant}`}>
+    <article
+      className={`card card--${variant}`}
+      onPointerEnter={(event) => event.pointerType === 'mouse' && setLit(true)}
+      onFocus={() => setLit(true)}
+    >
       <Link to={`/movie/${movie.id}`} className="card__link">
         {/* Two layers behind the frame give the card depth: a blurred copy of
             the artwork that "casts its colours" on the page, and a soft
             contact shadow on the floor under it. Both react to hover. */}
-        <span className="card__aura" style={image ? { backgroundImage: `url(${image})` } : undefined} aria-hidden="true" />
+        <span className="card__aura" style={lit && image ? { backgroundImage: `url(${image})` } : undefined} aria-hidden="true" />
         <span className="card__floor" aria-hidden="true" />
         <motion.div
           className="card__frame"
@@ -152,7 +158,7 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
               className="card__save card__remove"
               aria-label={`Remove ${movie.title} from watchlist`}
               title="Remove from watchlist"
-              onClick={() => toggle(movie.id)}
+              onClick={() => toggle(movie)}
               disabled={marking === 'saving'}
             >
               <Icon name="close" />
@@ -178,7 +184,7 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
             className="card__save"
             aria-label={`Add ${movie.title} to watchlist`}
             title="Add to watchlist"
-            onClick={() => toggle(movie.id)}
+            onClick={() => toggle(movie)}
           >
             <Icon name="plus" />
           </button>

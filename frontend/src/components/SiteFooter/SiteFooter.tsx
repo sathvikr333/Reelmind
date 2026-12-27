@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Logo } from '../Logo/Logo';
 import './SiteFooter.css';
 
@@ -18,6 +19,9 @@ export function SiteFooter() {
           </a>
           . This product uses the TMDB API but is not endorsed or certified by TMDB.
         </p>
+        <Link to="/privacy" className="footer__link">
+          Privacy policy
+        </Link>
       </div>
     </footer>
   );

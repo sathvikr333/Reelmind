@@ -14,6 +14,8 @@ interface ReactionButtonsProps {
 export function ReactionButtons({ activity }: ReactionButtonsProps) {
   const mine = activity.mine?.reaction ?? null;
   const { likeCount, dislikeCount } = activity.stats;
+  // Until your own reaction is known, pressing a thumb could do the opposite.
+  const unknown = activity.signedIn && !activity.mine;
 
   return (
     <div className="reactions" role="group" aria-label="Your reaction">
@@ -22,6 +24,7 @@ export function ReactionButtons({ activity }: ReactionButtonsProps) {
         className="btn btn--ghost reactions__btn"
         aria-pressed={mine === 'like'}
         onClick={() => activity.react('like')}
+        disabled={unknown}
       >
         <Icon name="thumb-up" />
         <span>{likeCount.toLocaleString('en')}</span>
@@ -32,6 +35,7 @@ export function ReactionButtons({ activity }: ReactionButtonsProps) {
         className="btn btn--ghost reactions__btn reactions__btn--down"
         aria-pressed={mine === 'dislike'}
         onClick={() => activity.react('dislike')}
+        disabled={unknown}
       >
         <Icon name="thumb-down" />
         <span>{dislikeCount.toLocaleString('en')}</span>

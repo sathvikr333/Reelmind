@@ -19,6 +19,12 @@
   perspective: 800px;
 }
 
+/* The slab brings its own shape and colour. */
+.user-hero__avatar .avatar {
+  border-radius: inherit;
+  background: none;
+}
+
 .user-hero__avatar {
   display: grid;
   place-items: center;
@@ -156,15 +162,6 @@
 }
 
 .user-note--error {
-  color: var(--c-red);
-}
-
-.user-more {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-  margin-top: var(--space-5);
   color: var(--c-red);
 }
 
@@ -454,4 +451,57 @@
   .user-review__poster {
     width: 56px;
   }
+}
+
+.user-private {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 48px 20px;
+  border: 1px solid var(--c-line);
+  border-radius: 16px;
+  background: var(--c-surface-1);
+  color: var(--c-text-muted);
+  text-align: center;
+}
+
+.user-private svg {
+  width: 32px;
+  height: 32px;
+  color: var(--c-gold);
+}
+
+.user-private h2 {
+  color: var(--c-text);
+  font-size: 1.2rem;
+}
+
+.user-hero__links {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.user-hero__block {
+  font-size: 0.85rem;
+}
+
+.user-films {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 24px 16px;
+}
+
+.user-people {
+  max-width: 760px;
+}
+
+@media (max-width: 520px) {
+  .user-tabs {
+    overflow-x: auto;
+  }
+}
+
+/* The tab strip can scroll, which would cut off an outer focus ring. */
+.user-tabs__tab:focus-visible {
+  outline-offset: -3px;
 }

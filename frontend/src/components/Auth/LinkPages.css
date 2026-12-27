@@ -1,0 +1,14 @@
+/* The pages opened from emails. */
+.link-page .card-panel,
+.link-page .error-state {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  max-width: 520px;
+}
+
+.link-page .field,
+.link-page .auth-field {
+  justify-self: stretch;
+  margin: 0;
+}

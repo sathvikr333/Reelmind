@@ -1,5 +1,7 @@
 /* Public profiles, the diary and statistics (backend/app/routers/users.py, diary.py). */
 
+import type { Relationship } from './social';
+
 /** Just enough of a film for a list row: title, year, poster. */
 export interface FilmBrief {
   id: number;
@@ -9,12 +11,30 @@ export interface FilmBrief {
   runtimeMinutes: number | null;
 }
 
+/** The parts of a profile that have their own privacy setting. */
+export type ProfileSection = 'watchlist' | 'watched' | 'ratings' | 'reviews' | 'connections';
+
+/** A profile as YOU may see it. */
 export interface Profile {
   username: string;
   displayName: string | null;
   bio: string | null;
-  joined: string; // ISO date-time
-  counts: { filmsWatched: number; diaryEntries: number; ratings: number; reviews: number; watchlist: number };
+  avatarUrl: string | null;
+  joined: string | null; // ISO date-time
+  /** null = that section isn't open to you. */
+  counts: {
+    filmsWatched: number | null;
+    diaryEntries: number | null;
+    ratings: number | null;
+    reviews: number | null;
+    watchlist: number | null;
+    connections: number | null;
+  };
+  /** The whole profile is closed to you: only the name and picture are filled in. */
+  restricted: boolean;
+  visible: Partial<Record<ProfileSection, boolean>>;
+  relationship: Relationship | null; // null = you're not signed in
+  canConnect: boolean;
 }
 
 export interface DiaryEntry {
@@ -31,6 +51,7 @@ export interface UserReview {
   postedOn: string;
   edited: boolean;
   rating: number | null;
+  hasSpoilers: boolean;
   film: FilmBrief;
 }
 
@@ -53,4 +74,6 @@ export interface Stats {
   topGenres: { genre: string; films: number }[];
   perMonth: { month: string; entries: number }[]; // "2026-03"
   perYear: { year: number; entries: number; films: number }[];
+  /** Sections not open to you: their numbers above are zero or empty. */
+  hidden: ProfileSection[];
 }

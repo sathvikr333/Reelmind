@@ -1,0 +1,35 @@
+.share__list {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.share__row {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--c-line);
+}
+
+.share__name {
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.share__name a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.share__done {
+  color: var(--c-gold);
+  font-size: 0.9rem;
+}
+
+.share__empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+  color: var(--c-text-muted);
+}

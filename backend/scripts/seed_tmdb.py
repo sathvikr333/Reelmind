@@ -3,6 +3,7 @@
 Run from backend/ (venv active):
     python -m scripts.seed_tmdb            # 50 pages = about 1,000 movies
     python -m scripts.seed_tmdb --pages 5  # a quick test run
+    python -m scripts.seed_tmdb --pages 5 --target production  # see scripts/_target.py
 
 Since the API can find ANY film through its TMDB search fallback, this
 script is only a head start: it makes the home page rows (popular, top
@@ -14,6 +15,9 @@ What it does:
 3. Details: GET /movie/{id}         -> movies + movie_genres, in full
    (credits and videos appended: cast, director, trailer, and runtime,
     which analytics needs for "hours watched")
+
+Films are fetched first and written afterwards, one commit per film, so no
+database transaction (and no row lock) is ever held during a network call.
 
 Safe to re-run: films are matched on the UNIQUE tmdb_id and updated
 ("upsert"), so running it twice never creates duplicates.
@@ -31,9 +35,9 @@ from sqlalchemy import select
 
 from app import catalog
 from app.config import settings
-from app.database import SessionLocal
 from app.models import Movie
 from app.tmdb import TMDBClient
+from scripts._target import add_target_arguments, resolve_target, session_factory
 
 MAX_PAGES = 500  # TMDB refuses popular pages above 500
 WORKERS = 8  # detail requests sent at the same time; TMDB allows about 40/second
@@ -63,19 +67,15 @@ def fetch_details(tmdb: TMDBClient, tmdb_id: int) -> dict | None:
         return None
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Seed movies from TMDB.")
-    parser.add_argument("--pages", type=int, default=50, help="20 films per page (max 500)")
-    pages = min(parser.parse_args().pages, MAX_PAGES)
-    # Show the TMDB client's retry warnings while the script runs.
-    logging.basicConfig(level=logging.INFO, format="  %(message)s")
+def seed(sessions, tmdb: TMDBClient, pages: int) -> tuple[int, int]:
+    """Load and refresh films; return (saved, skipped).
 
-    if not settings.tmdb_read_token:
-        raise SystemExit("TMDB_READ_TOKEN is missing from backend/.env")
-
-    started = time.perf_counter()
-    with TMDBClient(settings.tmdb_read_token) as tmdb, SessionLocal() as db:
-        catalog.sync_genres(db, tmdb.genres())
+    `sessions()` opens a session. Every database step ends with a commit
+    before the next TMDB request: an open transaction keeps its row locks,
+    which would make the live site's writes to those films wait."""
+    with sessions() as db:
+        genres = tmdb.genres()
+        catalog.sync_genres(db, genres)
         db.commit()
 
         ids = popular_ids(tmdb, pages)
@@ -84,6 +84,7 @@ def main() -> None:
         # have dropped out of it. Refresh those too, so no row goes stale.
         new = set(ids)
         older = [i for i in db.scalars(select(Movie.tmdb_id)) if i not in new]
+        db.commit()  # a SELECT opens a transaction too
         ids += older
         print(f"Plus {len(older)} films already stored. Fetching details...")
 
@@ -96,11 +97,31 @@ def main() -> None:
                     skipped += 1
                     continue
                 catalog.save_details(db, details)
+                # Per film: keeps progress, and holds no lock while the loop
+                # waits for the next response.
+                db.commit()
                 saved += 1
                 if saved % 100 == 0:
-                    db.commit()  # keep progress if the run is interrupted
                     print(f"  {saved}/{len(ids)} saved")
-        db.commit()
+    return saved, skipped
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Seed movies from TMDB.")
+    parser.add_argument("--pages", type=int, default=50, help="20 films per page (max 500)")
+    add_target_arguments(parser)
+    args = parser.parse_args()
+    pages = min(args.pages, MAX_PAGES)
+    # Show the TMDB client's retry warnings while the script runs.
+    logging.basicConfig(level=logging.INFO, format="  %(message)s")
+
+    if not settings.tmdb_read_token:
+        raise SystemExit("TMDB_READ_TOKEN is missing from backend/.env")
+    target = resolve_target(args.target, args.confirm_host)
+
+    started = time.perf_counter()
+    with TMDBClient(settings.tmdb_read_token) as tmdb:
+        saved, skipped = seed(session_factory(target), tmdb, pages)
 
     print(f"Done: {saved} films saved, {skipped} skipped, in {time.perf_counter() - started:.0f}s")
 

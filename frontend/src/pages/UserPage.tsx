@@ -1,16 +1,37 @@
-import { useState } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
+import { ApiError } from '../api/client';
 import { posterUrl } from '../api/images';
-import { deleteDiaryEntry, getDiary, getProfile, getUserReviews } from '../api/users';
+import { block, getConnections } from '../api/people';
+import {
+  deleteDiaryEntry,
+  getDiary,
+  getProfile,
+  getUserReviews,
+  getUserWatchlist,
+  WATCHLIST_LIMIT,
+} from '../api/users';
+import { Avatar } from '../components/Avatar/Avatar';
 import { ComingSoon } from '../components/ComingSoon/ComingSoon';
+import { ConfirmDialog } from '../components/ConfirmDialog/ConfirmDialog';
+import { ConnectButton } from '../components/ConnectButton/ConnectButton';
+import { ErrorState } from '../components/ErrorState/ErrorState';
+import { WakingNotice } from '../components/ErrorState/WakingNotice';
 import { Icon } from '../components/Icon';
+import { MovieCard } from '../components/MovieCard/MovieCard';
+import { PersonRow } from '../components/PersonRow/PersonRow';
 import { PosterFallback } from '../components/PosterFallback/PosterFallback';
+import { ShowMore } from '../components/ShowMore/ShowMore';
+import { SpoilerText } from '../components/SpoilerText/SpoilerText';
 import { StarRating } from '../components/StarRating/StarRating';
 import { Tilt } from '../components/Tilt/Tilt';
 import { useAuth } from '../context/authContext';
 import { useAsync } from '../hooks/useAsync';
-import type { DiaryEntry, FilmBrief, Page, Profile, UserReview } from '../types/user';
+import { usePaged } from '../hooks/usePaged';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import type { Person } from '../types/social';
+import type { DiaryEntry, FilmBrief, Page, Profile, ProfileSection, UserReview } from '../types/user';
 import './UserPage.css';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -20,30 +41,56 @@ const dayFormat = new Intl.DateTimeFormat('en', { day: 'numeric', timeZone: 'UTC
 const weekdayFormat = new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' });
 const dateFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' });
 
-type Tab = 'diary' | 'reviews';
+const TABS: { id: ProfileSection; label: string }[] = [
+  { id: 'watched', label: 'Diary' },
+  { id: 'reviews', label: 'Reviews' },
+  { id: 'watchlist', label: 'Watchlist' },
+  { id: 'connections', label: 'Connections' },
+];
+
+const isPrivate = (error: unknown) => error instanceof ApiError && error.code === 'private';
 
 /*
-  A public profile, like a Letterboxd page: who they are, their numbers,
-  their diary (every watch, newest first, grouped by month) and their
-  reviews. Anyone can read it; only the owner gets delete buttons, and the
-  server checks that again anyway.
+  A member's profile: who they are, and whichever sections they share with you
+  (the server decides; see backend/app/privacy.py). Only the owner gets delete
+  buttons, and the server checks that again anyway.
 */
 export function UserPage() {
   const { username = '' } = useParams();
-  const profile = useAsync(() => getProfile(username), [username]);
+  const { user, checking } = useAuth();
+  // What you may see depends on who you are, so wait until that is known.
+  const profile = useAsync(
+    () => (checking ? new Promise<never>(() => {}) : getProfile(username)),
+    [username, user?.id, checking],
+  );
+  const [blocked, setBlocked] = useState<string | null>(null);
 
+  useDocumentTitle(profile.status === 'success' ? (profile.data ? `@${profile.data.username}` : 'Not found') : null);
+
+  // Tied to the viewer: someone else signing in here hasn't blocked anyone.
+  const viewing = `${user?.id}:${username}`;
+  if (blocked === viewing) {
+    return (
+      <ComingSoon eyebrow="Blocked" title="Profile unavailable">
+        <p role="status">
+          You blocked @{username}. You can undo this in <Link to="/settings/privacy">privacy settings</Link>.
+        </p>
+      </ComingSoon>
+    );
+  }
   if (profile.status === 'loading') {
     return (
       <section className="page user-page" aria-busy="true">
         <div className="user-hero user-hero--skeleton" />
+        <WakingNotice />
       </section>
     );
   }
   if (profile.status === 'error') {
     return (
-      <ComingSoon eyebrow="Offline" title="Couldn’t load profile">
-        <p>Check that the backend is running, then reload.</p>
-      </ComingSoon>
+      <section className="page user-page">
+        <ErrorState message="Could not load this profile." onRetry={profile.reload} />
+      </section>
     );
   }
   if (!profile.data) {
@@ -55,16 +102,58 @@ export function UserPage() {
       </ComingSoon>
     );
   }
-  return <ProfileView key={profile.data.username} profile={profile.data} />;
+  return (
+    <ProfileView
+      key={`${profile.data.username}:${user?.id ?? 'guest'}`}
+      initial={profile.data}
+      onBlocked={() => setBlocked(viewing)}
+    />
+  );
 }
 
-function ProfileView({ profile }: { profile: Profile }) {
-  const { user } = useAuth();
+function ProfileView({ initial, onBlocked }: { initial: Profile; onBlocked: () => void }) {
+  const { user, openAuth } = useAuth();
+  // Connecting changes what you may see. Fetched again quietly, so the page
+  // (and keyboard focus) stays where it is.
+  const [fresh, setFresh] = useState<Profile | null>(null);
+  const profile = fresh ?? initial;
   const isMe = user?.name.toLowerCase() === profile.username.toLowerCase();
-  const [tab, setTab] = useState<Tab>('diary');
+  const [chosen, setChosen] = useState<ProfileSection>('watched');
   const [removed, setRemoved] = useState(0); // diary entries deleted on this page
+  const [confirmBlock, setConfirmBlock] = useState(false);
   const name = profile.displayName || profile.username;
   const counts = profile.counts;
+  const tabs = TABS.filter((t) => profile.visible[t.id]);
+  const tab = tabs.find((t) => t.id === chosen)?.id ?? tabs[0]?.id;
+
+  const numbers = (
+    [
+      ['Films', counts.filmsWatched],
+      ['Diary entries', counts.diaryEntries === null ? null : Math.max(0, counts.diaryEntries - removed)],
+      ['Ratings', counts.ratings],
+      ['Reviews', counts.reviews],
+      ['Watchlist', counts.watchlist],
+      ['Connections', counts.connections],
+    ] as const
+  ).filter((row): row is readonly [(typeof row)[0], number] => row[1] !== null);
+
+  async function refresh() {
+    try {
+      const next = await getProfile(profile.username);
+      if (next) setFresh(next);
+    } catch {
+      /* the button already shows the new state; a reload catches up */
+    }
+  }
+
+  // Left and right arrows move between tabs, as tab lists do.
+  function arrows(event: KeyboardEvent<HTMLDivElement>) {
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    const next = tabs[(tabs.findIndex((t) => t.id === tab) + step + tabs.length) % tabs.length];
+    setChosen(next.id);
+    document.getElementById(`tab-${next.id}`)?.focus();
+  }
 
   return (
     <section className="page user-page">
@@ -77,7 +166,7 @@ function ProfileView({ profile }: { profile: Profile }) {
             animate={{ opacity: 1, rotateY: 0, scale: 1 }}
             transition={{ duration: 0.9, ease: EASE }}
           >
-            {name.slice(0, 2).toUpperCase()}
+            <Avatar name={name} src={profile.avatarUrl} size="100%" />
           </motion.div>
         </Tilt>
         <motion.div
@@ -86,105 +175,189 @@ function ProfileView({ profile }: { profile: Profile }) {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7, ease: EASE, delay: 0.1 }}
         >
-          <p className="user-hero__eyebrow">Member since {joinedFormat.format(new Date(profile.joined))}</p>
+          <p className="user-hero__eyebrow">
+            {profile.joined ? `Member since ${joinedFormat.format(new Date(profile.joined))}` : 'Member'}
+          </p>
           <h1 className="user-hero__name">{name}</h1>
           <p className="user-hero__handle">@{profile.username}</p>
           {profile.bio && <p className="user-hero__bio">{profile.bio}</p>}
           <div className="user-hero__links">
-            <Link className="btn btn--ghost" to={`/u/${profile.username}/stats`}>
-              <Icon name="chart" /> Statistics
-            </Link>
+            {!profile.restricted && (
+              <Link className="btn btn--ghost" to={`/u/${profile.username}/stats`}>
+                <Icon name="chart" /> Statistics
+              </Link>
+            )}
             {isMe && (
               <Link className="btn btn--link" to="/profile">
                 Edit profile
               </Link>
             )}
+            {!isMe && !user && (
+              <button type="button" className="btn btn--ghost" onClick={() => openAuth('login')}>
+                Sign in to connect
+              </button>
+            )}
+            {!isMe && user && profile.relationship && (
+              <>
+                <ConnectButton
+                  username={profile.username}
+                  relationship={profile.relationship}
+                  canConnect={profile.canConnect}
+                  onChange={() => void refresh()}
+                />
+                <button type="button" className="btn btn--link user-hero__block" onClick={() => setConfirmBlock(true)}>
+                  Block
+                </button>
+              </>
+            )}
           </div>
         </motion.div>
       </header>
 
-      <dl className="user-counts">
-        {[
-          ['Films', counts.filmsWatched],
-          ['Diary entries', Math.max(0, counts.diaryEntries - removed)],
-          ['Ratings', counts.ratings],
-          ['Reviews', counts.reviews],
-          ['Watchlist', counts.watchlist],
-        ].map(([label, value], i) => (
-          <motion.div
-            key={label}
-            initial={{ opacity: 0, y: 18, rotateX: 20 }}
-            animate={{ opacity: 1, y: 0, rotateX: 0 }}
-            transition={{ duration: 0.6, ease: EASE, delay: 0.15 + i * 0.06 }}
-          >
-            <dt>{label}</dt>
-            <dd>{Number(value).toLocaleString('en')}</dd>
-          </motion.div>
-        ))}
-      </dl>
+      <ConfirmDialog
+        open={confirmBlock}
+        title={`Block @${profile.username}?`}
+        confirmLabel="Block"
+        onClose={() => setConfirmBlock(false)}
+        onConfirm={async () => {
+          await block(profile.username);
+          onBlocked();
+        }}
+      >
+        <p>
+          Neither of you will see the other. Any connection or request between you ends. You can unblock them later in
+          Settings.
+        </p>
+      </ConfirmDialog>
 
-      <div className="user-tabs" role="tablist" aria-label="Profile sections">
-        {(['diary', 'reviews'] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            aria-selected={tab === t}
-            className="user-tabs__tab"
-            onClick={() => setTab(t)}
-          >
-            {t === 'diary' ? 'Diary' : 'Reviews'}
-            {tab === t && <motion.span layoutId="user-tab-line" className="user-tabs__line" />}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'diary' ? (
-        <Diary username={profile.username} isMe={isMe} onRemoved={() => setRemoved((n) => n + 1)} />
+      {profile.restricted ? (
+        <div className="user-private">
+          <Icon name="lock" />
+          <h2>This profile is private</h2>
+          <p>Only their name and picture are shown.</p>
+        </div>
       ) : (
-        <Reviews username={profile.username} />
+        <>
+          {numbers.length > 0 && (
+            <dl className="user-counts">
+              {numbers.map(([label, value], i) => (
+                <motion.div
+                  key={label}
+                  initial={{ opacity: 0, y: 18, rotateX: 20 }}
+                  animate={{ opacity: 1, y: 0, rotateX: 0 }}
+                  transition={{ duration: 0.6, ease: EASE, delay: 0.15 + i * 0.06 }}
+                >
+                  <dt>{label}</dt>
+                  <dd>{value.toLocaleString('en')}</dd>
+                </motion.div>
+              ))}
+            </dl>
+          )}
+
+          {!tab ? (
+            <p className="user-note">@{profile.username} doesn’t share any part of their profile with you.</p>
+          ) : (
+            <>
+              <div className="user-tabs" role="tablist" aria-label="Profile sections" onKeyDown={arrows}>
+                {tabs.map((t) => (
+                  <button
+                    key={t.id}
+                    id={`tab-${t.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === t.id}
+                    aria-controls="profile-panel"
+                    tabIndex={tab === t.id ? 0 : -1}
+                    className="user-tabs__tab"
+                    onClick={() => setChosen(t.id)}
+                  >
+                    {t.label}
+                    {tab === t.id && <motion.span layoutId="user-tab-line" className="user-tabs__line" />}
+                  </button>
+                ))}
+              </div>
+              <div id="profile-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+                {tab === 'watched' && (
+                  <Diary username={profile.username} isMe={isMe} onRemoved={() => setRemoved((n) => n + 1)} />
+                )}
+                {tab === 'reviews' && <Reviews username={profile.username} isMe={isMe} />}
+                {tab === 'watchlist' && <Watchlist username={profile.username} />}
+                {tab === 'connections' && <Connections username={profile.username} />}
+              </div>
+            </>
+          )}
+        </>
       )}
     </section>
   );
 }
 
-/** First page from useAsync, later pages appended by "Show more". */
-function usePaged<T>(load: (cursor?: string | null) => Promise<Page<T>>, key: string) {
-  const first = useAsync(() => load(), [key]);
-  const [more, setMore] = useState<{ key: string; items: T[]; next: string | null } | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  const extra = more?.key === key ? more : null;
-  const items = first.status === 'success' ? [...first.data.items, ...(extra?.items ?? [])] : [];
-  const next = extra ? extra.next : first.status === 'success' ? first.data.nextCursor : null;
-
-  async function loadMore() {
-    if (!next) return;
-    setLoading(true);
-    setFailed(false);
-    try {
-      const page = await load(next);
-      setMore({ key, items: [...(extra?.items ?? []), ...page.items], next: page.nextCursor });
-    } catch {
-      setFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return { status: first.status, items, next, loading, failed, loadMore };
+/** A paged list that may have been closed since the profile loaded (403 "private"). */
+function useSection<T>(load: (cursor?: string | null) => Promise<Page<T>>, key: string) {
+  const [closed, setClosed] = useState(false);
+  const paged = usePaged<T>(
+    (cursor) =>
+      load(cursor).catch((error: unknown) => {
+        if (!isPrivate(error)) throw error;
+        setClosed(true);
+        return { items: [], nextCursor: null };
+      }),
+    key,
+  );
+  return { paged, closed };
 }
 
-function ShowMore({ paged }: { paged: { next: string | null; loading: boolean; failed: boolean; loadMore: () => void } }) {
-  if (!paged.next) return null;
+function Private({ username, what }: { username: string; what: string }) {
   return (
-    <div className="user-more">
-      <button type="button" className="btn btn--ghost" disabled={paged.loading} onClick={paged.loadMore}>
-        {paged.loading ? 'Loading…' : 'Show more'}
-      </button>
-      {paged.failed && <span role="alert">Couldn’t load more. Try again.</span>}
-    </div>
+    <p className="user-note">
+      @{username} keeps their {what} private.
+    </p>
+  );
+}
+
+function Watchlist({ username }: { username: string }) {
+  const films = useAsync(() => getUserWatchlist(username), [username]);
+
+  if (films.status === 'loading') return <p className="user-note">Loading watchlist…</p>;
+  if (films.status === 'error') {
+    if (isPrivate(films.error)) return <Private username={username} what="watchlist" />;
+    return <ErrorState message="Could not load the watchlist." onRetry={films.reload} />;
+  }
+  if (films.data.length === 0) return <p className="user-note">Nothing on the watchlist yet.</p>;
+  return (
+    <>
+      <ul className="user-films">
+        {films.data.map((movie) => (
+          <li key={movie.id}>
+            <MovieCard movie={movie} />
+          </li>
+        ))}
+      </ul>
+      {films.data.length === WATCHLIST_LIMIT && (
+        <p className="user-note">Showing the {WATCHLIST_LIMIT} added most recently.</p>
+      )}
+    </>
+  );
+}
+
+function Connections({ username }: { username: string }) {
+  const { paged, closed } = useSection<Person>((cursor) => getConnections(username, cursor), username);
+
+  if (paged.status === 'loading') return <p className="user-note">Loading connections…</p>;
+  if (paged.status === 'error') return <ErrorState message="Could not load connections." onRetry={paged.reload} />;
+  if (closed) return <Private username={username} what="connections" />;
+  if (paged.items.length === 0) return <p className="user-note">No connections to show.</p>;
+  return (
+    <>
+      <ul className="user-people">
+        {paged.items.map((person) => (
+          <li key={person.username}>
+            <PersonRow person={person} />
+          </li>
+        ))}
+      </ul>
+      <ShowMore paged={paged} />
+    </>
   );
 }
 
@@ -197,12 +370,14 @@ function Poster({ film }: { film: FilmBrief }) {
 }
 
 function Diary({ username, isMe, onRemoved }: { username: string; isMe: boolean; onRemoved: () => void }) {
-  const paged = usePaged<DiaryEntry>((cursor) => getDiary(username, cursor), username);
+  const { paged, closed } = useSection<DiaryEntry>((cursor) => getDiary(username, cursor), username);
   const [gone, setGone] = useState<Set<number>>(new Set());
   const [error, setError] = useState('');
 
   if (paged.status === 'loading') return <p className="user-note">Loading diary…</p>;
-  if (paged.status === 'error') return <p className="user-note">Could not load the diary.</p>;
+  if (paged.status === 'error') return <ErrorState message="Could not load the diary." onRetry={paged.reload} />;
+
+  if (closed) return <Private username={username} what="diary" />;
 
   const entries = paged.items.filter((e) => !gone.has(e.id));
   if (entries.length === 0) {
@@ -220,6 +395,7 @@ function Diary({ username, isMe, onRemoved }: { username: string; isMe: boolean;
       await deleteDiaryEntry(entry.id);
       setGone((prev) => new Set(prev).add(entry.id));
       onRemoved();
+      document.getElementById('tab-watched')?.focus(); // the row, and its button, are gone
     } catch {
       setError('Could not delete it. Please try again.');
     }
@@ -297,11 +473,12 @@ function Diary({ username, isMe, onRemoved }: { username: string; isMe: boolean;
   );
 }
 
-function Reviews({ username }: { username: string }) {
-  const paged = usePaged<UserReview>((cursor) => getUserReviews(username, cursor), username);
+function Reviews({ username, isMe }: { username: string; isMe: boolean }) {
+  const { paged, closed } = useSection<UserReview>((cursor) => getUserReviews(username, cursor), username);
 
   if (paged.status === 'loading') return <p className="user-note">Loading reviews…</p>;
-  if (paged.status === 'error') return <p className="user-note">Could not load reviews.</p>;
+  if (paged.status === 'error') return <ErrorState message="Could not load reviews." onRetry={paged.reload} />;
+  if (closed) return <Private username={username} what="reviews" />;
   if (paged.items.length === 0) return <p className="user-note">No reviews yet.</p>;
 
   return (
@@ -328,7 +505,12 @@ function Reviews({ username }: { username: string }) {
                 <time dateTime={review.postedOn}>{dateFormat.format(new Date(review.postedOn))}</time>
                 {review.edited && <em>edited</em>}
               </p>
-              <p className="user-review__body">{review.body}</p>
+              <SpoilerText
+                className="user-review__body"
+                text={review.body}
+                about={`of ${review.film.title}`}
+                hasSpoilers={review.hasSpoilers && !isMe}
+              />
             </div>
           </motion.li>
         ))}

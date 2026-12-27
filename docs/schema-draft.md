@@ -1,6 +1,8 @@
 # ReelMind MVP schema (draft)
 
-Status: **draft for review**. Written from the Day 1 decisions:
+> **Historical.** This is the Day 1 draft, kept to show how the design started. The real schema is in `backend/migrations/`, and [ARCHITECTURE.md](ARCHITECTURE.md) describes it.
+
+Written from the Day 1 decisions:
 - rating, review, watchlist and diary are separate tables
 - one rating / review / watchlist entry per user per movie (`UNIQUE (user_id, movie_id)`)
 - genres use a `genres` table plus a `movie_genres` link table

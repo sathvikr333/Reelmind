@@ -10,7 +10,7 @@ def login(client, password):
 
 def test_failed_logins_are_limited_then_even_the_right_password_waits(client):
     sign_up(client, "alice")  # password "long enough pw"
-    limit = auth_router.LOGIN_LIMITS[0].max_hits
+    limit = auth_router.LOGIN_EMAIL_IP.max_hits
     for _ in range(limit):
         assert login(client, "wrong password").status_code == 401
     blocked = login(client, "long enough pw")
@@ -20,7 +20,7 @@ def test_failed_logins_are_limited_then_even_the_right_password_waits(client):
 
 def test_successful_logins_do_not_count(client):
     sign_up(client, "alice")
-    for _ in range(auth_router.LOGIN_LIMITS[0].max_hits + 2):
+    for _ in range(auth_router.LOGIN_EMAIL_IP.max_hits + 2):
         assert login(client, "long enough pw").status_code == 200
 
 

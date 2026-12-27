@@ -195,11 +195,23 @@ Cut in this order:
 
 ## After the week
 
-1. Refresh tokens, custom lists, review likes
-2. Social: follows, activity feed, groups; indexes and `EXPLAIN ANALYZE`
-3. Docker Compose and GitHub Actions CI
-4. Recommendations with MovieLens: content-based and collaborative filtering
-5. Redis caching and background workers (Celery or ARQ)
-6. AI: embeddings with pgvector, LLM features
-7. Scale: Nginx, load testing, Prometheus + Grafana
-8. You take over more of the frontend code
+### Done: hardening and the social platform (Day 8 onwards)
+
+Built on the branch `feature/social-platform`. Not deployed yet.
+
+- **Fixes from an architecture audit:** guest watchlists are never lost, an outage no longer signs people out, quick clicks can't arrive out of order, slow calls no longer hold database connections, login limits can't be dodged with a fake address.
+- **Running it safely:** request IDs, structured logs, consistent errors, backup and restore scripts, pinned packages, a check that models and migrations match, a content security policy.
+- **Accounts:** change password, sessions, delete account, email verification and password reset (these two need an email provider).
+- **Social:** connections, blocking, groups with shared films, votes and a feed, notifications.
+- **Settings:** privacy, account and security, notifications, app preferences, profile pictures.
+- **Frontend tests** with Vitest.
+
+### Next
+
+1. Deploy it: back up, set the new values in Render and Vercel, then follow the README.
+2. Turn on email, then profile picture storage.
+3. Ways to report people and groups, before inviting many strangers.
+4. Custom lists, likes on reviews.
+5. Recommendations with MovieLens: content-based and collaborative filtering.
+6. AI: embeddings with pgvector, LLM features.
+7. Scale, once measurements ask for it: Redis, background workers, load testing, monitoring.

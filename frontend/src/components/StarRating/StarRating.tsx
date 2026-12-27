@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import './StarRating.css';
 
@@ -9,6 +9,8 @@ interface StarRatingProps {
   onChange?: (value: number) => void;
   max?: number;
   label?: string;
+  /** While the current rating is still unknown. */
+  disabled?: boolean;
 }
 
 /*
@@ -16,8 +18,9 @@ interface StarRatingProps {
   is given it behaves like a radio group, so keyboard and screen-reader users
   can set it too: arrow keys move, and the chosen value is announced.
 */
-export function StarRating({ value, onChange, max = 10, label = 'Rating' }: StarRatingProps) {
+export function StarRating({ value, onChange, max = 10, label = 'Rating', disabled }: StarRatingProps) {
   const [preview, setPreview] = useState(0);
+  const groupRef = useRef<HTMLDivElement>(null);
   const shown = preview || value;
 
   if (!onChange) {
@@ -30,8 +33,14 @@ export function StarRating({ value, onChange, max = 10, label = 'Rating' }: Star
     );
   }
 
+  // Choosing with the keyboard moves focus along, as radio buttons do.
+  function moveTo(next: number) {
+    onChange?.(next);
+    groupRef.current?.querySelectorAll<HTMLElement>('[role="radio"]')[next - 1]?.focus();
+  }
+
   return (
-    <div className="stars" role="radiogroup" aria-label={label} onPointerLeave={() => setPreview(0)}>
+    <div ref={groupRef} className="stars" role="radiogroup" aria-label={label} onPointerLeave={() => setPreview(0)}>
       {Array.from({ length: max }, (_, i) => {
         const n = i + 1;
         return (
@@ -39,6 +48,7 @@ export function StarRating({ value, onChange, max = 10, label = 'Rating' }: Star
             key={n}
             type="button"
             role="radio"
+            disabled={disabled}
             aria-checked={value === n}
             aria-label={`${n} out of ${max}`}
             tabIndex={value === n || (value === 0 && n === 1) ? 0 : -1}
@@ -48,11 +58,11 @@ export function StarRating({ value, onChange, max = 10, label = 'Rating' }: Star
             onKeyDown={(event) => {
               if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
                 event.preventDefault();
-                onChange(Math.min(max, (value || 0) + 1));
+                moveTo(Math.min(max, (value || 0) + 1));
               }
               if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
                 event.preventDefault();
-                onChange(Math.max(1, (value || 2) - 1));
+                moveTo(Math.max(1, (value || 2) - 1));
               }
             }}
           >

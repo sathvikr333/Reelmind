@@ -1,0 +1,156 @@
+.group-hero {
+  position: relative;
+  margin-bottom: var(--space-6);
+  overflow: hidden;
+  border: 1px solid var(--c-line);
+  border-radius: 18px;
+  background: var(--c-surface-1);
+}
+
+.group-hero > .group-cover {
+  aspect-ratio: auto;
+  height: clamp(160px, 28vw, 320px);
+}
+
+.group-hero__text {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: -64px;
+  padding: var(--space-7) clamp(16px, 3vw, 32px) var(--space-4);
+  position: relative;
+  /* Solid by where the text starts (the padding above), so the red eyebrow
+     keeps 4.5:1 even over a white cover. */
+  background: linear-gradient(transparent, var(--c-surface-1) var(--space-7));
+}
+
+.group-hero__eyebrow {
+  color: var(--c-red);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.group-hero__name {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(2.4rem, 6vw, 4.4rem);
+  line-height: 0.98;
+  overflow-wrap: anywhere;
+}
+
+.group-hero__description {
+  max-width: 68ch;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.group-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.group-hero__invited {
+  flex-basis: 100%;
+  color: var(--c-gold);
+}
+
+.group-hero__owner {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 60ch;
+  padding: var(--space-4);
+  border: 1px solid var(--c-gold);
+  border-radius: var(--radius-m);
+}
+
+.group-hero__owner a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-right: var(--space-5);
+  text-decoration: underline;
+}
+
+.group-hero__said {
+  color: var(--c-gold);
+}
+
+.group-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.group-section__head .group-section__title {
+  margin-bottom: 0;
+}
+
+.group-section__title {
+  margin-bottom: var(--space-3);
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 1.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.group-members,
+.group-settings {
+  display: grid;
+  gap: var(--space-6);
+  max-width: 820px;
+}
+
+.group-people {
+  padding-block: var(--space-2);
+}
+
+.group-people > li + li {
+  border-top: 1px solid var(--c-line);
+}
+
+.group-settings__said {
+  align-self: center;
+  color: var(--c-gold);
+}
+
+.group-feed {
+  max-width: 720px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-left: 1px solid var(--c-line-strong);
+}
+
+.group-feed li {
+  position: relative;
+  padding: var(--space-3) 0 var(--space-3) var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+.group-feed li::before {
+  position: absolute;
+  top: 20px;
+  left: -5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c-red);
+  content: '';
+}
+
+.group-feed a {
+  font-weight: 600;
+}
+
+.group-feed time {
+  color: var(--c-text-faint);
+  font-size: 0.8rem;
+}

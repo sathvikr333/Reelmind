@@ -15,34 +15,41 @@ reviews arrive.
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import Select, and_, select, tuple_
+from sqlalchemy import Select, and_, case, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app import pagination
+from app import pagination, ratelimit
 from app.database import get_db
-from app.deps import get_current_user
+from app.deps import get_current_user, get_optional_user
 from app.models import Movie, Rating, Review, User
-from app.schemas import ReviewIn, ReviewOut, ReviewPage
+from app.privacy import visible
+from app.schemas import ReviewIn, ReviewOut, ReviewPage, avatar_url
 
 router = APIRouter(tags=["reviews"])
 
 MAX_PAGE = 50
+# Far more than anyone types by hand; stops a script filling the database.
+WRITES = ratelimit.Limit("write:user", 300, 60 * 60)
 
 
-def review_query() -> Select:
-    """Reviews with their author's username and current rating of the film.
+def review_query(viewer: User | None) -> Select:
+    """The reviews this viewer may read, with their author and the author's
+    current rating of the film (if THAT is open to the viewer).
     One query for a whole page: no extra query per review (no N+1)."""
+    viewer_id = viewer.id if viewer else None
+    rating = case((visible(viewer_id, "ratings"), Rating.rating), else_=None)
     return (
-        select(Review, User.username, Rating.rating)
+        select(Review, User.username, User.avatar_key, rating)
         .join(User, User.id == Review.user_id)
+        .where(visible(viewer_id, "reviews"))
         # LEFT (outer) join: a review whose author hasn't rated still appears.
         .outerjoin(Rating, and_(Rating.user_id == Review.user_id, Rating.movie_id == Review.movie_id))
     )
 
 
 def to_out(row) -> ReviewOut:
-    review, username, rating = row
+    review, username, avatar_key, rating = row[:4]
     return ReviewOut(
         id=review.id,
         movie_id=review.movie_id,
@@ -51,6 +58,8 @@ def to_out(row) -> ReviewOut:
         updated_at=review.updated_at,
         username=username,
         author_rating=rating,
+        author_avatar_url=avatar_url(avatar_key),
+        has_spoilers=review.has_spoilers,
     )
 
 
@@ -66,11 +75,15 @@ def list_reviews(
     movie_id: int,
     limit: int = Query(20, ge=1, le=MAX_PAGE),
     cursor: str | None = None,
+    viewer: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     """A film's reviews, newest first. Pass next_cursor to get the next page."""
-    movie = require_movie(db, movie_id)
-    stmt = review_query().where(Review.movie_id == movie_id)
+    require_movie(db, movie_id)
+    stmt = review_query(viewer).where(Review.movie_id == movie_id)
+    # Counted with the same privacy rule: the film's own counter includes
+    # reviews this viewer can't open.
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     if cursor:
         created, review_id = pagination.decode(cursor, datetime, int)
         # Row comparison: "(created_at, id) comes before the cursor's" in the
@@ -83,27 +96,28 @@ def list_reviews(
     return ReviewPage(
         items=[to_out(row) for row in rows],
         next_cursor=pagination.encode(rows[-1][0].created_at, rows[-1][0].id) if more else None,
-        total=movie.review_count,  # trigger-maintained counter, no COUNT(*)
+        total=total,
     )
 
 
 @router.post("/movies/{movie_id}/reviews", response_model=ReviewOut, status_code=status.HTTP_201_CREATED)
 def create_review(movie_id: int, body: ReviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Post your review of a film (one per film: edit it with PATCH)."""
+    ratelimit.enforce(db, WRITES, user.id)
     require_movie(db, movie_id)
     # ON CONFLICT DO NOTHING + RETURNING: no row back = you already reviewed
     # it. Safe even when a double-click sends two requests at once (the
     # UNIQUE constraint decides, not a check-then-insert race).
     new_id = db.scalar(
         insert(Review)
-        .values(user_id=user.id, movie_id=movie_id, body=body.body)
+        .values(user_id=user.id, movie_id=movie_id, body=body.body, has_spoilers=bool(body.has_spoilers))
         .on_conflict_do_nothing(index_elements=["user_id", "movie_id"])
         .returning(Review.id)
     )
     if new_id is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "You already reviewed this film. Edit your review instead.")
     db.commit()
-    return to_out(db.execute(review_query().where(Review.id == new_id)).one())
+    return to_out(db.execute(review_query(user).where(Review.id == new_id)).one())
 
 
 def own_review(db: Session, review_id: int, user: User) -> Review:
@@ -119,9 +133,11 @@ def own_review(db: Session, review_id: int, user: User) -> Review:
 @router.patch("/reviews/{review_id}", response_model=ReviewOut)
 def edit_review(review_id: int, body: ReviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     review = own_review(db, review_id, user)
+    if body.has_spoilers is not None:
+        review.has_spoilers = body.has_spoilers
     review.body = body.body  # updated_at is set by onupdate=now()
     db.commit()
-    return to_out(db.execute(review_query().where(Review.id == review_id)).one())
+    return to_out(db.execute(review_query(user).where(Review.id == review_id)).one())
 
 
 @router.delete("/reviews/{review_id}", status_code=status.HTTP_204_NO_CONTENT)

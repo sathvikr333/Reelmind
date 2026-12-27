@@ -66,7 +66,7 @@ export function LogWatchModal({ open, onClose, onLogged, filmTitle, activity }: 
 
         <div className="log-watch__field">
           <span>Your rating</span>
-          <StarRating value={activity.mine?.rating ?? 0} onChange={activity.rate} label="Your rating" />
+          <StarRating value={activity.mine?.rating ?? 0} onChange={activity.rate} label="Your rating" disabled={!activity.mine} />
         </div>
 
         {error && (

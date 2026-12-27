@@ -3,10 +3,13 @@
   (like a Letterboxd profile); writing (log a watch, edit your profile)
   needs a signed-in user, and the server only lets you change your own.
 */
-import type { DiaryEntry, FilmBrief, Page, Profile, Stats, UserReview } from '../types/user';
-import { ApiError, apiGet, apiRequest } from './client';
+import type { Movie } from '../types/movie';
+import type { DiaryEntry, FilmBrief, Page, Profile, ProfileSection, Stats, UserReview } from '../types/user';
+import type { Relationship } from '../types/social';
+import { API_URL, ApiError, apiGet, apiRequest } from './client';
+import { toMovie, type MovieDto } from './movies';
 
-interface FilmBriefDto {
+export interface FilmBriefDto {
   id: number;
   title: string;
   release_year: number | null;
@@ -14,7 +17,7 @@ interface FilmBriefDto {
   runtime_minutes: number | null;
 }
 
-const toFilm = (dto: FilmBriefDto): FilmBrief => ({
+export const toFilm = (dto: FilmBriefDto): FilmBrief => ({
   id: dto.id,
   title: dto.title,
   releaseYear: dto.release_year,
@@ -26,8 +29,20 @@ interface ProfileDto {
   username: string;
   display_name: string | null;
   bio: string | null;
-  joined: string;
-  counts: { films_watched: number; diary_entries: number; ratings: number; reviews: number; watchlist: number };
+  avatar_url?: string | null;
+  joined: string | null;
+  counts: {
+    films_watched: number | null;
+    diary_entries: number | null;
+    ratings: number | null;
+    reviews: number | null;
+    watchlist: number | null;
+    connections?: number | null;
+  };
+  restricted?: boolean;
+  visible?: Partial<Record<ProfileSection, boolean>>;
+  relationship?: Relationship | null;
+  can_connect?: boolean;
 }
 
 /** A profile, or undefined when there's no such user (404). */
@@ -38,6 +53,7 @@ export async function getProfile(username: string): Promise<Profile | undefined>
     return {
       username: dto.username,
       displayName: dto.display_name,
+      avatarUrl: dto.avatar_url ? API_URL + dto.avatar_url : null,
       bio: dto.bio,
       joined: dto.joined,
       counts: {
@@ -46,7 +62,12 @@ export async function getProfile(username: string): Promise<Profile | undefined>
         ratings: c.ratings,
         reviews: c.reviews,
         watchlist: c.watchlist,
+        connections: c.connections ?? null,
       },
+      restricted: dto.restricted ?? false,
+      visible: dto.visible ?? {},
+      relationship: dto.relationship ?? null,
+      canConnect: dto.can_connect ?? false,
     };
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return undefined;
@@ -60,6 +81,14 @@ export async function updateProfile(changes: { displayName?: string; bio?: strin
   if (changes.displayName !== undefined) body.display_name = changes.displayName;
   if (changes.bio !== undefined) body.bio = changes.bio;
   await apiRequest('/users/me', { method: 'PATCH', body });
+}
+
+/** The API sends at most this many, most recently added first. */
+export const WATCHLIST_LIMIT = 100;
+
+export async function getUserWatchlist(username: string): Promise<Movie[]> {
+  const films = await apiGet<MovieDto[]>(`/users/${encodeURIComponent(username)}/watchlist`, { limit: WATCHLIST_LIMIT });
+  return films.map(toMovie);
 }
 
 // ---------- diary ----------
@@ -111,6 +140,7 @@ interface UserReviewDto {
   body: string;
   created_at: string;
   updated_at: string;
+  has_spoilers?: boolean;
   author_rating: number | null;
   movie: FilmBriefDto;
 }
@@ -127,6 +157,7 @@ export async function getUserReviews(username: string, cursor?: string | null): 
       postedOn: dto.created_at,
       edited: dto.updated_at !== dto.created_at,
       rating: dto.author_rating,
+      hasSpoilers: dto.has_spoilers ?? false,
       film: toFilm(dto.movie),
     })),
     nextCursor: page.next_cursor,
@@ -147,6 +178,7 @@ interface StatsDto {
   top_genres: { genre: string; films: number }[];
   per_month: { month: string; entries: number }[];
   per_year: { year: number; entries: number; films: number }[];
+  hidden?: ProfileSection[];
 }
 
 /** year undefined = all time. */
@@ -166,5 +198,6 @@ export async function getStats(username: string, year?: number): Promise<Stats> 
     topGenres: d.top_genres,
     perMonth: d.per_month,
     perYear: d.per_year,
+    hidden: d.hidden ?? [],
   };
 }

@@ -2,11 +2,13 @@ export interface Review {
   id: number;
   movieId: number;
   username: string;
+  avatarUrl: string | null;
   /** The author's current rating of the film (1-10), or null if they haven't rated it. */
   rating: number | null;
   postedOn: string; // ISO date-time
   edited: boolean;
   body: string;
+  hasSpoilers: boolean;
 }
 
 export interface ReviewPage {

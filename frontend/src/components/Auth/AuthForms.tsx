@@ -108,6 +108,11 @@ export function LoginForm({ onSuccess }: FormProps) {
         autoComplete="current-password"
       />
 
+      {/* A plain link: this dialog sits outside the router. */}
+      <a className="auth__forgot" href="/reset-password">
+        Forgot your password?
+      </a>
+
       <SubmitButton status={status}>Log in</SubmitButton>
     </form>
   );
@@ -131,7 +136,7 @@ export function SignupForm({ onSuccess }: FormProps) {
   const emailError = !EMAIL.test(email.trim()) ? 'Enter a valid email address.' : '';
   const passwordError =
     password.length < 8 ? 'Use at least 8 characters.' : !/\d/.test(password) || !/[A-Za-z]/.test(password) ? 'Mix letters and numbers.' : '';
-  const agreedError = agreed ? '' : 'Please accept the terms to continue.';
+  const agreedError = agreed ? '' : 'Please accept the privacy policy to continue.';
   const strength = strengthOf(password);
 
   async function handleSubmit(event: FormEvent) {
@@ -215,7 +220,14 @@ export function SignupForm({ onSuccess }: FormProps) {
           onChange={(event) => setAgreed(event.target.checked)}
           onBlur={() => setTouched((t) => ({ ...t, agreed: true }))}
         />
-        <span>I agree to the terms and privacy policy.</span>
+        <span>
+          I have read the{' '}
+          {/* A new tab, so what you typed here isn't lost. */}
+          <a href="/privacy" target="_blank" rel="noreferrer">
+            privacy policy
+          </a>
+          .
+        </span>
       </label>
       {touched.agreed && agreedError && <em className="auth__check-error" role="alert">{agreedError}</em>}
 

@@ -90,7 +90,16 @@ def test_profile_is_public_without_email_and_editable_by_owner(client, db):
 
     p = client.get("/users/Alice").json()  # case-insensitive lookup
     assert p["username"] == "alice" and "email" not in p
-    assert p["counts"] == {"films_watched": 3, "diary_entries": 5, "ratings": 2, "reviews": 1, "watchlist": 1}
+    # Watchlists and connections start closed, so a visitor gets null, not a number.
+    assert p["counts"] == {
+        "films_watched": 3,
+        "diary_entries": 5,
+        "ratings": 2,
+        "reviews": 1,
+        "watchlist": None,
+        "connections": None,
+    }
+    assert client.get("/users/alice", headers=alice).json()["counts"]["watchlist"] == 1  # the owner sees it
 
     edited = client.patch("/users/me", json={"display_name": "  Alice L.  ", "bio": "Heist films."}, headers=alice)
     assert edited.status_code == 200

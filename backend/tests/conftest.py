@@ -6,6 +6,8 @@ is rolled back at the end: each test starts from empty tables, and tests can't
 affect each other.
 """
 
+import os
+import re
 from pathlib import Path
 
 import httpx
@@ -17,13 +19,16 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
+from app import catalog_fill
 from app.config import settings
 from app.database import get_db
 from app.main import app
-from app.routers import movies as movies_router
 from app.tmdb import get_tmdb
 
-TEST_DB = "reelmind_test"
+# REELMIND_TEST_DB lets several test runs work side by side, each with its own
+# database (the suite rebuilds its schema at the start, so sharing one breaks).
+TEST_DB = os.environ.get("REELMIND_TEST_DB", "reelmind_test")
+assert re.fullmatch(r"reelmind_test(_[a-z0-9]+)*", TEST_DB), "test databases must be named reelmind_test..."
 TEST_URL = make_url(settings.database_url).set(database=TEST_DB)
 # Safety net: never run the drop_all below against the real database.
 assert make_url(settings.database_url).database != TEST_DB
@@ -114,6 +119,6 @@ def client(db, tmdb):
     routes ask for the session and TMDB client with Depends()."""
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_tmdb] = lambda: tmdb
-    movies_router._searched_recently.clear()  # each test starts uncached
+    catalog_fill.reset()  # each test starts uncached
     yield TestClient(app)
     app.dependency_overrides.clear()

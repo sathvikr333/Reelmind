@@ -127,13 +127,16 @@ export async function getMovie(id: number): Promise<Movie | undefined> {
 }
 
 /*
-  The watchlist still lives in the browser (ids only), so this fetches each
-  saved film. Fine for a personal list; when the watchlist moves to the
-  database (roadmap Day 4) it becomes one GET /me/watchlist.
+  A guest's watchlist is only ids, so this fetches each saved film (signed-in
+  lists come whole from GET /me/watchlist). One failure doesn't lose the rest.
 */
-export async function getMoviesByIds(ids: number[]): Promise<Movie[]> {
-  const films = await Promise.all(ids.map(getMovie));
-  return films.filter((m): m is Movie => m !== undefined); // drops removed films
+export async function getMoviesByIds(ids: number[]): Promise<{ movies: Movie[]; failed: number }> {
+  const results = await Promise.allSettled(ids.map(getMovie));
+  return {
+    // undefined = the film was removed from the catalogue
+    movies: results.flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : [])),
+    failed: results.filter((r) => r.status === 'rejected').length,
+  };
 }
 
 /*

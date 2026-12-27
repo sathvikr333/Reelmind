@@ -1,10 +1,10 @@
-import { useState, type PointerEvent } from 'react';
+import { useState, type FocusEvent, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AnimatePresence,
   motion,
   useMotionValue,
-  useReducedMotion,
+  useReducedMotionConfig,
   useScroll,
   useSpring,
   useTransform,
@@ -52,8 +52,10 @@ interface HeroProps {
 export function Hero({ movies }: HeroProps) {
   const [index, setIndex] = useState(0);
   const [hovering, setHovering] = useState(false);
+  const [focused, setFocused] = useState(false); // keyboard focus is inside
+  const [stopped, setStopped] = useState(false); // the pause button
   const [trailerMovie, setTrailerMovie] = useState<Movie | null>(null);
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReducedMotionConfig();
   const { has, toggle } = useWatchlist();
 
   // Pointer position over the hero, from -0.5 to 0.5 on each axis.
@@ -80,7 +82,8 @@ export function Hero({ movies }: HeroProps) {
   if (!movie) return null;
 
   const inWatchlist = has(movie.id);
-  const paused = hovering || trailerMovie !== null;
+  const paused = hovering || focused || stopped || trailerMovie !== null;
+  const rotating = !reduceMotion && movies.length > 1;
   const next = () => setIndex((i) => (i + 1) % movies.length);
 
   function handlePointerMove(event: PointerEvent<HTMLElement>) {
@@ -96,6 +99,16 @@ export function Hero({ movies }: HeroProps) {
     setHovering(false);
   }
 
+  // Someone tabbing through the slide mustn't have it change under them. A
+  // mouse click also focuses, but that is covered by hovering.
+  function handleFocus(event: FocusEvent<HTMLElement>) {
+    if (event.target.matches(':focus-visible')) setFocused(true);
+  }
+
+  function handleBlur(event: FocusEvent<HTMLElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+  }
+
   return (
     <section
       className="hero"
@@ -104,6 +117,8 @@ export function Hero({ movies }: HeroProps) {
       onPointerMove={handlePointerMove}
       onPointerEnter={() => setHovering(true)}
       onPointerLeave={handlePointerLeave}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
     >
       <motion.div className="hero__backdrop" style={{ x: backdropX, y: backdropY, scale: backdropScale }}>
         <AnimatePresence initial={false}>
@@ -165,7 +180,7 @@ export function Hero({ movies }: HeroProps) {
                   type="button"
                   className="btn btn--ghost"
                   aria-pressed={inWatchlist}
-                  onClick={() => toggle(movie.id)}
+                  onClick={() => toggle(movie)}
                 >
                   <Icon name={inWatchlist ? 'check' : 'plus'} />
                   {inWatchlist ? 'In watchlist' : 'Watchlist'}
@@ -217,7 +232,7 @@ export function Hero({ movies }: HeroProps) {
             <span className="hero__frame-num">{pad2(i + 1)}</span>
             {/* The bar's CSS animation lasts one slide; when it ends we move on.
                 Pausing the animation (hover, trailer open) pauses the slideshow. */}
-            {i === index && !reduceMotion && movies.length > 1 && (
+            {i === index && rotating && (
               <span
                 className={`hero__progress${paused ? ' is-paused' : ''}`}
                 onAnimationEnd={next}
@@ -226,6 +241,19 @@ export function Hero({ movies }: HeroProps) {
             )}
           </button>
         ))}
+        {rotating && (
+          <button
+            type="button"
+            className="hero__pause"
+            aria-label={stopped ? 'Play slideshow' : 'Pause slideshow'}
+            onClick={() => {
+              setStopped((s) => !s);
+              setFocused(false); // pressing Play means play, even while focused
+            }}
+          >
+            <Icon name={stopped ? 'play' : 'pause'} />
+          </button>
+        )}
         <p className="hero__counter" aria-hidden="true">
           <span>{pad2(index + 1)}</span> / {pad2(movies.length)}
         </p>

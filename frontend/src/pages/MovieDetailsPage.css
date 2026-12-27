@@ -166,13 +166,13 @@
   margin: 0 14px;
   vertical-align: middle;
   border-radius: 50%;
-  background: var(--c-text-faint);
+  background: var(--c-decor);
 }
 
 .details__reviews-link {
   color: var(--c-text);
   text-decoration: underline;
-  text-decoration-color: var(--c-text-faint);
+  text-decoration-color: var(--c-decor);
   text-underline-offset: 4px;
   transition: text-decoration-color 0.2s;
 }

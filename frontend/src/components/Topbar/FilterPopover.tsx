@@ -34,7 +34,7 @@ export function FilterPopover() {
         className="topbar__icon-btn"
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label="Filters"
+        aria-label={activeCount ? `Filters, ${activeCount} active` : 'Filters'}
         onClick={() => setOpen((o) => !o)}
       >
         <Icon name="sliders" />

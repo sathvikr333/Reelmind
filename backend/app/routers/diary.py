@@ -1,7 +1,7 @@
 """The diary: "I watched this film on this day". Rewatches are separate entries.
 
-Writing is only for yourself (/me/diary...). Reading a diary is public
-(/users/{username}/diary), like a Letterboxd profile.
+Writing is only for yourself (/me/diary...). Who can read it at
+/users/{username}/diary is the owner's choice ("watched films" in Settings).
 
 Entries that aren't yours answer 404, not 403: under /me there's nothing of
 anyone else's to find, and a 403 would confirm the id exists.
@@ -10,15 +10,16 @@ anyone else's to find, and a 403 would confirm the id exists.
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import Select, and_, exists, select, tuple_
+from sqlalchemy import Select, and_, exists, null, select, tuple_
 from sqlalchemy.orm import Session, aliased
 
-from app import pagination
+from app import pagination, ratelimit
 from app.database import get_db
-from app.deps import get_current_user
+from app.deps import get_current_user, get_optional_user
 from app.models import DiaryEntry, Movie, Rating, User
-from app.routers.reviews import require_movie
-from app.routers.users import get_user_by_username
+from app.people import open_section
+from app.privacy import can_see
+from app.routers.reviews import WRITES, require_movie
 from app.schemas import DiaryEdit, DiaryEntryOut, DiaryIn, DiaryPage, MovieBrief
 
 router = APIRouter(tags=["diary"])
@@ -36,7 +37,7 @@ def check_date(watched_on: date) -> None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That date is too early.")
 
 
-def diary_query() -> Select:
+def diary_query(show_rating: bool = True) -> Select:
     """Entries with their film, the owner's current rating, and whether it is
     a rewatch: all in ONE query for a whole page."""
     earlier = aliased(DiaryEntry)
@@ -47,7 +48,7 @@ def diary_query() -> Select:
         tuple_(earlier.watched_on, earlier.id) < tuple_(DiaryEntry.watched_on, DiaryEntry.id),
     )
     return (
-        select(DiaryEntry, Movie, Rating.rating, rewatch.label("rewatch"))
+        select(DiaryEntry, Movie, Rating.rating if show_rating else null(), rewatch.label("rewatch"))
         .join(Movie, Movie.id == DiaryEntry.movie_id)
         .outerjoin(Rating, and_(Rating.user_id == DiaryEntry.user_id, Rating.movie_id == DiaryEntry.movie_id))
     )
@@ -72,6 +73,7 @@ def one_entry(db: Session, entry_id: int) -> DiaryEntryOut:
 def log_watch(body: DiaryIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Log a watch. Logging the same film again is a rewatch, not an error."""
     check_date(body.watched_on)
+    ratelimit.enforce(db, WRITES, user.id)
     require_movie(db, body.movie_id)
     entry = DiaryEntry(user_id=user.id, movie_id=body.movie_id, watched_on=body.watched_on)
     db.add(entry)
@@ -106,11 +108,12 @@ def user_diary(
     username: str,
     limit: int = Query(30, ge=1, le=MAX_PAGE),
     cursor: str | None = None,
+    viewer: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     """Someone's diary, newest watch first, in cursor pages."""
-    user = get_user_by_username(db, username)
-    stmt = diary_query().where(DiaryEntry.user_id == user.id)
+    user = open_section(db, viewer, username, "watched")
+    stmt = diary_query(show_rating=can_see(db, viewer, user, "ratings")["ratings"]).where(DiaryEntry.user_id == user.id)
     if cursor:
         watched_on, entry_id = pagination.decode(cursor, date, int)
         stmt = stmt.where(tuple_(DiaryEntry.watched_on, DiaryEntry.id) < tuple_(watched_on, entry_id))

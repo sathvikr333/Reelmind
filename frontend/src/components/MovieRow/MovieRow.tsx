@@ -1,9 +1,11 @@
 import { useDragScroll } from '../../hooks/useDragScroll';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotionConfig } from 'motion/react';
 import type { Movie } from '../../types/movie';
 import { pad2 } from '../../utils/format';
+import { ErrorState } from '../ErrorState/ErrorState';
+import { WakingNotice } from '../ErrorState/WakingNotice';
 import { Icon } from '../Icon';
 import { MovieCard, type CardVariant } from '../MovieCard/MovieCard';
 import './MovieRow.css';
@@ -14,6 +16,7 @@ interface MovieRowProps {
   movies?: Movie[];
   loading?: boolean;
   error?: string;
+  onRetry?: () => void;
   variant?: CardVariant;
   seeAllTo?: string;
 }
@@ -26,10 +29,10 @@ const SKELETON_COUNT = 7;
   drum. JS measures where each card is and writes a CSS variable (--edge,
   from -1 to 1); CSS turns that number into a rotation.
 */
-export function MovieRow({ number, title, movies, loading = false, error, variant = 'poster', seeAllTo }: MovieRowProps) {
+export function MovieRow({ number, title, movies, loading = false, error, onRetry, variant = 'poster', seeAllTo }: MovieRowProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   useDragScroll(scrollerRef);
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReducedMotionConfig();
   const [atStart, setAtStart] = useState(true);
   const [atEnd, setAtEnd] = useState(false);
 
@@ -115,7 +118,8 @@ export function MovieRow({ number, title, movies, loading = false, error, varian
         </button>
 
         <div className="row__scroller" ref={scrollerRef}>
-          {error && <p className="row__message">{error}</p>}
+          {error &&
+            (onRetry ? <ErrorState message={error} onRetry={onRetry} /> : <p className="row__message">{error}</p>)}
 
           {!error && loading &&
             Array.from({ length: SKELETON_COUNT }, (_, i) => (
@@ -139,6 +143,7 @@ export function MovieRow({ number, title, movies, loading = false, error, varian
           <Icon name="chevron-right" />
         </button>
       </div>
+      {loading && <WakingNotice />}
     </motion.section>
   );
 }

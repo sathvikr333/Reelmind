@@ -1,0 +1,19 @@
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+}
+
+/* The usual look. :where() has no weight, so any place can change it. */
+:where(.avatar) {
+  border-radius: 50%;
+  background: var(--c-surface-3);
+  font-family: var(--font-display);
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

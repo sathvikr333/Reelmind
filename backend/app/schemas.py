@@ -6,12 +6,38 @@ the table can change without breaking clients, and no column (later: a user's
 password_hash) can reach the JSON by accident.
 """
 
+import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator, model_validator
 
-from app.models import BIO_MAX, DISPLAY_NAME_MAX, REVIEW_MAX_LENGTH
+from app.models import (
+    BIO_MAX,
+    DISPLAY_NAME_MAX,
+    GROUP_DESCRIPTION_MAX,
+    GROUP_NAME_MAX,
+    GROUP_NOTE_MAX,
+    REVIEW_MAX_LENGTH,
+)
+
+
+def avatar_url(key: str | None) -> str | None:
+    """Path of a profile picture on this API; null = show initials."""
+    return f"/media/avatars/{key}" if key else None
+
+
+class PersonOut(BaseModel):
+    """Someone in a list: just enough to show and link them."""
+
+    username: str
+    display_name: str | None
+    avatar_url: str | None
+
+    @classmethod
+    def of(cls, user) -> "PersonOut":
+        """From a User, or a row with the same three columns."""
+        return cls(username=user.username, display_name=user.display_name, avatar_url=avatar_url(user.avatar_key))
 
 
 class MovieOut(BaseModel):
@@ -99,6 +125,24 @@ class UserOut(BaseModel):
     username: str
     email: str
     created_at: datetime
+    display_name: str | None = None
+    avatar_url: str | None = None
+    email_verified: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def from_user(cls, user):
+        if isinstance(user, dict):
+            return user
+        return {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "created_at": user.created_at,
+            "display_name": user.display_name,
+            "avatar_url": avatar_url(user.avatar_key),
+            "email_verified": user.email_verified_at is not None,
+        }
 
 
 class AuthOut(BaseModel):
@@ -146,6 +190,7 @@ ReviewBody = Annotated[str, StringConstraints(strip_whitespace=True, min_length=
 
 class ReviewIn(BaseModel):
     body: ReviewBody
+    has_spoilers: bool | None = None  # left out when editing = unchanged
 
 
 class ReviewOut(BaseModel):
@@ -158,6 +203,8 @@ class ReviewOut(BaseModel):
     # The author's CURRENT rating of the film (ratings are separate from
     # reviews, so this changes if they re-rate); null = not rated.
     author_rating: int | None
+    author_avatar_url: str | None = None
+    has_spoilers: bool = False
 
 
 class ReviewPage(BaseModel):
@@ -240,21 +287,33 @@ class ProfileEdit(BaseModel):
 
 
 class ProfileCounts(BaseModel):
-    films_watched: int
-    diary_entries: int
-    ratings: int
-    reviews: int
-    watchlist: int
+    """null = that section isn't open to you."""
+
+    films_watched: int | None
+    diary_entries: int | None
+    ratings: int | None
+    reviews: int | None
+    watchlist: int | None
+    connections: int | None = None
+
+
+Relationship = Literal["self", "none", "requested", "wants_to_connect", "connected"]
 
 
 class ProfileOut(BaseModel):
-    """A PUBLIC profile: no email, no ids that aren't needed."""
+    """A profile as THIS viewer may see it: no email, no ids."""
 
     username: str
     display_name: str | None
+    avatar_url: str | None = None
     bio: str | None
-    joined: datetime
+    joined: datetime | None
     counts: ProfileCounts
+    # True = the profile isn't open to you: only name and picture are filled in.
+    restricted: bool = False
+    visible: dict[str, bool] = {}  # section -> may you open it?
+    relationship: Relationship | None = None  # null = you're not signed in
+    can_connect: bool = False
 
 
 class MonthCount(BaseModel):
@@ -296,3 +355,293 @@ class StatsOut(BaseModel):
     top_genres: list[GenreCount]
     per_month: list[MonthCount]  # the 12 months of `year`, or the last 12 months
     per_year: list[YearCount]  # every year with entries, newest first
+    # Sections of this person's data that aren't open to you; their numbers
+    # above are zero or empty.
+    hidden: list[str] = []
+
+
+# ---------- account ----------
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: Password
+
+
+class PasswordConfirm(BaseModel):
+    """Sensitive actions ask for the password again: a borrowed, still
+    signed-in laptop isn't enough."""
+
+    password: str = Field(max_length=128)
+
+
+class SessionOut(BaseModel):
+    id: uuid.UUID
+    device: str  # "Chrome on Windows"
+    started_at: datetime
+    last_active_at: datetime
+    current: bool
+
+
+class EmailLink(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
+class ResetRequest(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def lowercase_email(cls, value: str) -> str:
+        return value.lower()
+
+
+class ResetConfirm(EmailLink):
+    new_password: Password
+
+
+class Features(BaseModel):
+    """What this server is configured for, so the site hides what can't work."""
+
+    email: bool
+    avatars: bool
+
+
+# ---------- settings ----------
+
+Visibility = Literal["public", "connections", "private"]
+
+
+class PrivacySettings(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    profile_visibility: Visibility
+    watchlist_visibility: Visibility
+    watched_visibility: Visibility
+    ratings_visibility: Visibility
+    reviews_visibility: Visibility
+    connections_visibility: Visibility
+    discoverable: bool
+    connect_from: Literal["everyone", "mutuals", "nobody"]
+    invite_from: Literal["connections", "nobody"]
+
+
+class PrivacyEdit(BaseModel):
+    """PATCH: only the settings sent are changed. No null, no unknown names."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    profile_visibility: Visibility = "public"
+    watchlist_visibility: Visibility = "private"
+    watched_visibility: Visibility = "public"
+    ratings_visibility: Visibility = "public"
+    reviews_visibility: Visibility = "public"
+    connections_visibility: Visibility = "connections"
+    discoverable: bool = True
+    connect_from: Literal["everyone", "mutuals", "nobody"] = "everyone"
+    invite_from: Literal["connections", "nobody"] = "connections"
+
+
+GenreName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+class Preferences(BaseModel):
+    """users.preferences. The defaults here apply to anything never set, so a
+    new preference needs no migration."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    autoplay_trailers: bool = True
+    hide_spoilers: bool = True
+    reduce_motion: bool = False
+    favourite_genres: list[GenreName] = Field(default=[], max_length=20)
+    notify_connection_request: bool = True
+    notify_connection_accepted: bool = True
+    notify_group_invite: bool = True
+    notify_group_recommendation: bool = True
+    notify_group_activity: bool = True
+
+
+class PreferencesEdit(Preferences):
+    """PATCH: only the preferences sent are changed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class SettingsOut(BaseModel):
+    privacy: PrivacySettings
+    preferences: Preferences
+
+
+# ---------- connections ----------
+
+
+class PeoplePage(BaseModel):
+    items: list[PersonOut]
+    next_cursor: str | None
+
+
+class FoundPerson(PersonOut):
+    relationship: Relationship
+
+
+class RequestOut(BaseModel):
+    person: PersonOut
+    requested_at: datetime
+
+
+class RequestsOut(BaseModel):
+    incoming: list[RequestOut]
+    outgoing: list[RequestOut]
+
+
+class RelationshipOut(BaseModel):
+    relationship: Relationship
+
+
+# ---------- groups ----------
+
+GroupName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=GROUP_NAME_MAX)]
+GroupDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=GROUP_DESCRIPTION_MAX)]
+GroupNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=GROUP_NOTE_MAX)]
+Role = Literal["owner", "admin", "member"]
+
+
+class GroupIn(BaseModel):
+    name: GroupName
+    description: GroupDescription | None = None
+    visibility: Literal["public", "private"] = "private"
+    cover_movie_id: int | None = None
+
+
+class GroupEdit(BaseModel):
+    """PATCH: only the fields sent are changed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: GroupName = "-"
+    description: GroupDescription | None = None
+    visibility: Literal["public", "private"] = "private"
+    cover_movie_id: int | None = None
+
+
+class GroupOut(BaseModel):
+    id: int
+    name: str
+    description: str | None
+    visibility: Literal["public", "private"]
+    cover_path: str | None  # TMDB image path of the cover film
+    cover_movie_id: int | None
+    member_count: int
+    my_role: Role | None  # null = not a member
+    invited: bool = False
+    created_at: datetime
+
+
+class GroupPage(BaseModel):
+    items: list[GroupOut]
+    next_cursor: str | None
+
+
+class MemberOut(BaseModel):
+    person: PersonOut
+    role: Role
+    joined_at: datetime
+
+
+class RoleEdit(BaseModel):
+    role: Literal["admin", "member"]
+
+
+class UsernameIn(BaseModel):
+    username: str = Field(min_length=1, max_length=30)
+
+
+class GroupInviteOut(BaseModel):
+    group: GroupOut
+    invited_by: PersonOut
+    created_at: datetime
+
+
+class SentInviteOut(BaseModel):
+    person: PersonOut
+    invited_by: PersonOut
+    created_at: datetime
+
+
+class GroupMovieIn(BaseModel):
+    """What to do with this film in the group. Left out = unchanged."""
+
+    recommended: bool | None = None
+    on_watchlist: bool | None = None
+    note: GroupNote | None = None
+
+
+class VoteIn(BaseModel):
+    value: Literal["like", "dislike"]
+
+
+class GroupMovieOut(BaseModel):
+    id: int
+    movie: MovieBrief
+    added_by: PersonOut | None  # null = account deleted, or blocked
+    mine: bool
+    note: str | None
+    recommended: bool
+    on_watchlist: bool
+    likes: int
+    dislikes: int
+    my_vote: Literal["like", "dislike"] | None
+    # The members' own ReelMind ratings, as far as they share them.
+    member_rating_avg: float | None
+    member_rating_count: int
+    created_at: datetime
+
+
+class GroupMoviePage(BaseModel):
+    items: list[GroupMovieOut]
+    next_cursor: str | None
+
+
+class MemberOpinion(BaseModel):
+    person: PersonOut
+    rating: int | None
+    review: str | None
+    has_spoilers: bool
+
+
+class GroupEventOut(BaseModel):
+    id: int
+    kind: str
+    actor: PersonOut
+    movie: MovieBrief | None
+    created_at: datetime
+
+
+class GroupFeed(BaseModel):
+    items: list[GroupEventOut]
+    next_cursor: str | None
+
+
+# ---------- notifications ----------
+
+
+class NotificationGroup(BaseModel):
+    id: int
+    name: str
+
+
+class NotificationOut(BaseModel):
+    id: int
+    kind: str
+    actor: PersonOut
+    group: NotificationGroup | None
+    movie: MovieBrief | None
+    created_at: datetime
+    read: bool
+
+
+class NotificationPage(BaseModel):
+    items: list[NotificationOut]
+    next_cursor: str | None
+    unread: int

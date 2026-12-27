@@ -1,3 +1,4 @@
+import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
@@ -10,9 +11,13 @@ from sqlalchemy import (
     SmallInteger,
     String,
     UniqueConstraint,
+    Uuid,
+    false,
     func,
+    text,
+    true,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -20,6 +25,19 @@ from app.database import Base
 REVIEW_MAX_LENGTH = 5000  # characters; schemas.py and the frontend use the same limit
 DISPLAY_NAME_MAX = 50
 BIO_MAX = 300
+GROUP_NAME_MAX = 60
+GROUP_DESCRIPTION_MAX = 500
+GROUP_NOTE_MAX = 300
+
+# Who may see something. Stored as short text with a CHECK, not a Postgres
+# ENUM: adding a value later is then a simple constraint change.
+VISIBILITY = ("public", "connections", "private")
+CONNECT_FROM = ("everyone", "mutuals", "nobody")
+INVITE_FROM = ("connections", "nobody")
+
+
+def one_of(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(v) for v in values)})"
 
 
 class User(Base):
@@ -32,6 +50,21 @@ class User(Base):
         Index("users_username_lower_key", func.lower(Column("username", String)), unique=True),
         CheckConstraint(f"char_length(display_name) <= {DISPLAY_NAME_MAX}", name="users_display_name_length"),
         CheckConstraint(f"char_length(bio) <= {BIO_MAX}", name="users_bio_length"),
+        *(
+            CheckConstraint(one_of(f"{field}_visibility", VISIBILITY), name=f"users_{field}_visibility_valid")
+            for field in ("profile", "watchlist", "watched", "ratings", "reviews", "connections")
+        ),
+        CheckConstraint(one_of("connect_from", CONNECT_FROM), name="users_connect_from_valid"),
+        CheckConstraint(one_of("invite_from", INVITE_FROM), name="users_invite_from_valid"),
+        # Member search ("part of a name"): trigram, like the film titles.
+        # Both columns: the search looks in either, and one index alone is no help.
+        Index("users_username_trgm", "username", postgresql_using="gin", postgresql_ops={"username": "gin_trgm_ops"}),
+        Index(
+            "users_display_name_trgm",
+            "display_name",
+            postgresql_using="gin",
+            postgresql_ops={"display_name": "gin_trgm_ops"},
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -42,6 +75,33 @@ class User(Base):
     # Public profile text (optional).
     display_name: Mapped[str | None]
     bio: Mapped[str | None]
+    # Name of the picture in object storage; NULL = show initials. A new
+    # upload gets a new random name, so browsers may cache pictures forever.
+    avatar_key: Mapped[str | None]
+
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Copied into every access token. Adding one makes all of them invalid at
+    # once ("log out everywhere", password change), without a token blocklist.
+    token_version: Mapped[int] = mapped_column(server_default="0")
+
+    # --- privacy (enforced in app/privacy.py, never only in the frontend) ---
+    # Defaults keep what was already public public. The CONTENTS of a
+    # watchlist and the connections list are new to profiles, so they start
+    # closed: nobody's data becomes visible without them choosing it.
+    profile_visibility: Mapped[str] = mapped_column(server_default="public")
+    watchlist_visibility: Mapped[str] = mapped_column(server_default="private")
+    watched_visibility: Mapped[str] = mapped_column(server_default="public")
+    ratings_visibility: Mapped[str] = mapped_column(server_default="public")
+    reviews_visibility: Mapped[str] = mapped_column(server_default="public")
+    connections_visibility: Mapped[str] = mapped_column(server_default="connections")
+    discoverable: Mapped[bool] = mapped_column(server_default=true())  # listed in member search
+    connect_from: Mapped[str] = mapped_column(server_default="everyone")
+    invite_from: Mapped[str] = mapped_column(server_default="connections")
+
+    # App and notification preferences: only read for the user themselves and
+    # never filtered on, so one JSON column (validated by schemas.Preferences,
+    # which also supplies the defaults) instead of a column per switch.
+    preferences: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
 
 
 class RefreshToken(Base):
@@ -60,6 +120,27 @@ class RefreshToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # True = revoked because it was EXCHANGED for a new one. Only such a token
+    # coming back means theft; one revoked by "log out" is just an old device.
+    replaced: Mapped[bool] = mapped_column(server_default=false())
+    # Every rotation makes a new row, so the session itself needs an identity:
+    # all tokens descending from one sign-in share this id.
+    session_id: Mapped[uuid.UUID] = mapped_column(Uuid, server_default=func.gen_random_uuid())
+    session_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    user_agent: Mapped[str | None]  # shown in "your devices"
+
+
+class EmailToken(Base):
+    """A link sent by email: "verify this address" or "reset my password".
+    Like refresh tokens, only the hash is stored, and each works once."""
+
+    __tablename__ = "email_tokens"
+    __table_args__ = (CheckConstraint("purpose IN ('verify', 'reset')", name="email_tokens_purpose_valid"),)
+
+    token_hash: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str]
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Movie(Base):
@@ -198,6 +279,8 @@ class Review(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     movie_id: Mapped[int] = mapped_column(ForeignKey("movies.id", ondelete="CASCADE"))
     body: Mapped[str]
+    # Marked by the author; readers who hide spoilers see it blurred.
+    has_spoilers: Mapped[bool] = mapped_column(server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -258,3 +341,171 @@ class DiaryEntry(Base):
     movie_id: Mapped[int] = mapped_column(ForeignKey("movies.id", ondelete="CASCADE"))
     watched_on: Mapped[date]  # DATE: a calendar day, no time
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------- people ----------
+
+
+class Connection(Base):
+    """A mutual connection between two people, or a request for one.
+
+    ONE row per pair, smaller id first. The primary key then makes a
+    duplicate impossible, even when both ask each other at the same instant,
+    and the CHECK rules out connecting to yourself."""
+
+    __tablename__ = "connections"
+    __table_args__ = (
+        CheckConstraint("user_low_id < user_high_id", name="connections_ordered_pair"),
+        CheckConstraint("requested_by IN (user_low_id, user_high_id)", name="connections_requester_in_pair"),
+        CheckConstraint("status IN ('pending', 'accepted', 'declined')", name="connections_status_valid"),
+        # The primary key finds pairs by the low id; this finds them by the high one.
+        Index("connections_high_low_idx", "user_high_id", "user_low_id"),
+    )
+
+    user_low_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    user_high_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    requested_by: Mapped[int]
+    status: Mapped[str] = mapped_column(server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Block(Base):
+    """`blocker` doesn't want to see or hear from `blocked`. Works both ways:
+    neither sees the other's profile or activity."""
+
+    __tablename__ = "blocks"
+    __table_args__ = (CheckConstraint("blocker_id <> blocked_id", name="blocks_not_self"),)
+
+    blocker_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    blocked_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------- groups ----------
+
+
+class Group(Base):
+    __tablename__ = "groups"
+    __table_args__ = (
+        CheckConstraint(f"char_length(name) BETWEEN 1 AND {GROUP_NAME_MAX}", name="groups_name_length"),
+        CheckConstraint(f"char_length(description) <= {GROUP_DESCRIPTION_MAX}", name="groups_description_length"),
+        CheckConstraint("visibility IN ('public', 'private')", name="groups_visibility_valid"),
+        # "Discover groups", newest first.
+        Index("groups_public_created_idx", "created_at", "id", postgresql_where=text("visibility = 'public'")),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    description: Mapped[str | None]
+    visibility: Mapped[str] = mapped_column(server_default="private")
+    # The cover is a film's artwork, not an upload.
+    cover_movie_id: Mapped[int | None] = mapped_column(ForeignKey("movies.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GroupMember(Base):
+    __tablename__ = "group_members"
+    __table_args__ = (
+        CheckConstraint("role IN ('owner', 'admin', 'member')", name="group_members_role_valid"),
+        # At most one owner per group, guaranteed by the database.
+        Index("group_members_one_owner", "group_id", unique=True, postgresql_where=text("role = 'owner'")),
+    )
+
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    role: Mapped[str] = mapped_column(server_default="member")
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GroupInvitation(Base):
+    """Exists only while unanswered: accepting or declining deletes it."""
+
+    __tablename__ = "group_invitations"
+
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True)
+    invitee_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    inviter_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GroupBan(Base):
+    """Removed by an admin: can't rejoin a public group without an invitation."""
+
+    __tablename__ = "group_bans"
+
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+
+
+class GroupMovie(Base):
+    """A film in a group: recommended by someone, on the shared watchlist, or
+    both. One row per film per group, so it can't be added twice."""
+
+    __tablename__ = "group_movies"
+    __table_args__ = (
+        UniqueConstraint("group_id", "movie_id", name="group_movies_group_movie_unique"),
+        CheckConstraint(f"char_length(note) <= {GROUP_NOTE_MAX}", name="group_movies_note_length"),
+        Index("group_movies_group_created_idx", "group_id", "created_at", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    movie_id: Mapped[int] = mapped_column(ForeignKey("movies.id", ondelete="CASCADE"), index=True)
+    # SET NULL: the recommendation outlives the account that made it.
+    added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    note: Mapped[str | None]
+    recommended: Mapped[bool] = mapped_column(server_default=true())
+    on_watchlist: Mapped[bool] = mapped_column(server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GroupMovieVote(Base):
+    __tablename__ = "group_movie_votes"
+    __table_args__ = (CheckConstraint("value IN (-1, 1)", name="group_movie_votes_value"),)
+
+    group_movie_id: Mapped[int] = mapped_column(ForeignKey("group_movies.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    value: Mapped[int] = mapped_column(SmallInteger)
+
+
+class GroupEvent(Base):
+    """The group's activity feed. Actor and film are deleted with their rows."""
+
+    __tablename__ = "group_events"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('created', 'joined', 'left', 'recommended', 'watchlisted')", name="group_events_kind_valid"
+        ),
+        Index("group_events_group_id_idx", "group_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str]
+    movie_id: Mapped[int | None] = mapped_column(ForeignKey("movies.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('connection_request', 'connection_accepted', 'group_invite',"
+            " 'group_recommendation', 'group_activity')",
+            name="notifications_kind_valid",
+        ),
+        Index("notifications_user_id_idx", "user_id", "id"),
+        # The unread badge is asked for often: count only unread rows.
+        Index("notifications_unread_idx", "user_id", postgresql_where=text("read_at IS NULL")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str]
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), index=True)
+    movie_id: Mapped[int | None] = mapped_column(ForeignKey("movies.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

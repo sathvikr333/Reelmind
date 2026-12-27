@@ -1,11 +1,16 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { Link } from 'react-router-dom';
 import { getRatingHistogram, getReviews, MAX_REVIEW_LENGTH, ReviewError } from '../../api/reviews';
 import type { FilmActivity } from '../../hooks/useFilmActivity';
 import { useAsync } from '../../hooks/useAsync';
 import type { Review } from '../../types/review';
 import { formatRating } from '../../utils/format';
+import { Avatar } from '../Avatar/Avatar';
+import { ErrorState } from '../ErrorState/ErrorState';
+import { WakingNotice } from '../ErrorState/WakingNotice';
 import { Icon } from '../Icon';
+import { SpoilerText } from '../SpoilerText/SpoilerText';
 import { StarRating } from '../StarRating/StarRating';
 import './Reviews.css';
 
@@ -46,6 +51,9 @@ export function Reviews({ movieId, movieTitle, activity }: ReviewsProps) {
       </header>
 
       {stats.ratingCount > 0 && histogram.status === 'success' && <Histogram counts={histogram.data} />}
+      {stats.ratingCount > 0 && histogram.status === 'error' && (
+        <ErrorState message="Could not load the score spread." onRetry={histogram.reload} />
+      )}
 
       <div className="review-form">
         <div className="review-form__field">
@@ -54,7 +62,7 @@ export function Reviews({ movieId, movieTitle, activity }: ReviewsProps) {
           </span>
           {activity.signedIn ? (
             <div className="review-form__rating">
-              <StarRating value={mine?.rating ?? 0} onChange={activity.rate} label="Your rating" />
+              <StarRating value={mine?.rating ?? 0} onChange={activity.rate} label="Your rating" disabled={!mine} />
               {mine?.rating && (
                 <button type="button" className="btn btn--link" onClick={() => activity.rate(null)}>
                   Clear
@@ -70,13 +78,17 @@ export function Reviews({ movieId, movieTitle, activity }: ReviewsProps) {
             </p>
           )}
           {activity.error && <em role="alert">{activity.error}</em>}
+          {activity.mineError && (
+            <ErrorState message="Couldn’t load your rating and review." onRetry={activity.retryMine} />
+          )}
         </div>
 
-        {/* key: a fresh form when your review appears/disappears or the film changes. */}
-        {activity.signedIn && mine && <ReviewForm key={`${movieId}:${mine.review?.id ?? 'new'}`} activity={activity} />}
+        {/* key: a fresh form for another film or another person. */}
+        {activity.signedIn && mine && <ReviewForm key={`${movieId}:${activity.username}`} activity={activity} />}
       </div>
 
-      <ReviewList key={movieId} movieId={movieId} activity={activity} />
+      {/* key: another viewer starts from their own list, never the previous one's. */}
+      <ReviewList key={`${movieId}:${activity.username ?? 'guest'}`} movieId={movieId} activity={activity} />
     </section>
   );
 }
@@ -103,6 +115,7 @@ type Status = 'idle' | 'submitting' | 'success';
 function ReviewForm({ activity }: { activity: FilmActivity }) {
   const existing = activity.mine?.review ?? null;
   const [body, setBody] = useState(existing?.body ?? '');
+  const [hasSpoilers, setHasSpoilers] = useState(existing?.hasSpoilers ?? false);
   const [status, setStatus] = useState<Status>('idle');
   const [error, setError] = useState('');
 
@@ -113,7 +126,7 @@ function ReviewForm({ activity }: { activity: FilmActivity }) {
   }, [status]);
 
   const trimmed = body.trim();
-  const unchanged = existing !== null && trimmed === existing.body;
+  const unchanged = existing !== null && trimmed === existing.body && hasSpoilers === existing.hasSpoilers;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -124,7 +137,7 @@ function ReviewForm({ activity }: { activity: FilmActivity }) {
     setError('');
     setStatus('submitting');
     try {
-      await activity.saveReview(trimmed);
+      await activity.saveReview(trimmed, hasSpoilers);
       setStatus('success');
     } catch (err) {
       setError(err instanceof ReviewError ? err.message : 'Something went wrong. Please try again.');
@@ -137,6 +150,9 @@ function ReviewForm({ activity }: { activity: FilmActivity }) {
     setError('');
     try {
       await activity.removeReview();
+      setBody('');
+      setHasSpoilers(false);
+      setStatus('idle');
     } catch (err) {
       setError(err instanceof ReviewError ? err.message : 'Could not delete it. Please try again.');
     }
@@ -158,6 +174,11 @@ function ReviewForm({ activity }: { activity: FilmActivity }) {
         <small>
           {body.length.toLocaleString('en')}/{MAX_REVIEW_LENGTH.toLocaleString('en')}
         </small>
+      </label>
+
+      <label className="review-form__spoilers">
+        <input type="checkbox" checked={hasSpoilers} onChange={(e) => setHasSpoilers(e.target.checked)} />
+        <span>Contains spoilers</span>
       </label>
 
       {error && (
@@ -212,8 +233,15 @@ function ReviewList({ movieId, activity }: { movieId: number; activity: FilmActi
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
 
-  if (first.status === 'loading') return <p className="reviews-block__note">Loading reviews…</p>;
-  if (first.status === 'error') return <p className="reviews-block__note">Could not load reviews.</p>;
+  if (first.status === 'loading') {
+    return (
+      <>
+        <p className="reviews-block__note">Loading reviews…</p>
+        <WakingNotice />
+      </>
+    );
+  }
+  if (first.status === 'error') return <ErrorState message="Could not load reviews." onRetry={first.reload} />;
 
   const fetched = [...first.data.reviews, ...(more?.reviews ?? [])];
   const nextCursor = more ? more.nextCursor : first.data.nextCursor;
@@ -222,7 +250,8 @@ function ReviewList({ movieId, activity }: { movieId: number; activity: FilmActi
   // post or edit it); the server's copy of it is left out of the rest.
   const mine = activity.mine?.review ?? null;
   const me = activity.username;
-  const others = fetched.filter((r) => r.username !== me && r.id !== mine?.id);
+  // (If your own state didn't load, keep the server's copy of your review.)
+  const others = fetched.filter((r) => !(activity.mine && r.username === me) && r.id !== mine?.id);
   const shown = mine ? [{ ...mine, rating: activity.mine?.rating ?? null }, ...others] : others;
 
   async function loadMore() {
@@ -257,18 +286,28 @@ function ReviewList({ movieId, activity }: { movieId: number; activity: FilmActi
                 exit={{ opacity: 0, scale: 0.96 }}
                 transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
               >
-                <div className="review__avatar" aria-hidden="true">
-                  {review.username.slice(0, 2).toUpperCase()}
-                </div>
+                {/* Same destination as the name, so keyboard users get it once. */}
+                <Link to={`/u/${review.username}`} tabIndex={-1} aria-hidden="true">
+                  <Avatar name={review.username} src={review.avatarUrl} size={44} className="review__avatar" />
+                </Link>
                 <div className="review__main">
                   <p className="review__who">
-                    <strong>{review.username}</strong>
+                    <Link to={`/u/${review.username}`} className="review__name">
+                      <strong>{review.username}</strong>
+                    </Link>
                     {isMine && <span className="review__badge">You</span>}
                     <time dateTime={review.postedOn}>{dateFormat.format(new Date(review.postedOn))}</time>
                     {review.edited && <span className="review__edited">edited</span>}
+                    {review.hasSpoilers && <span className="review__edited">spoilers</span>}
                   </p>
                   {review.rating !== null && <StarRating value={review.rating} />}
-                  <p className="review__body">{review.body}</p>
+                  {/* Your own review holds no surprises for you. */}
+                  <SpoilerText
+                    className="review__body"
+                    text={review.body}
+                    hasSpoilers={review.hasSpoilers && !isMine}
+                    about={`by ${review.username}`}
+                  />
                 </div>
               </motion.li>
             );

@@ -106,7 +106,7 @@ def my_state(movie_id: int, user: User = Depends(get_current_user), db: Session 
     value = db.scalar(
         select(MovieReaction.value).where(MovieReaction.user_id == user.id, MovieReaction.movie_id == movie_id)
     )
-    row = db.execute(review_query().where(Review.user_id == user.id, Review.movie_id == movie_id)).first()
+    row = db.execute(review_query(user).where(Review.user_id == user.id, Review.movie_id == movie_id)).first()
     times, last = db.execute(
         select(func.count(), func.max(DiaryEntry.watched_on)).where(
             DiaryEntry.user_id == user.id, DiaryEntry.movie_id == movie_id

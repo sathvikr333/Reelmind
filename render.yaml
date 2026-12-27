@@ -15,11 +15,12 @@ services:
     # Migrations run before the server starts, so the schema is always current.
     # alembic upgrade is safe to run on every start: it does nothing when the
     # DB is already at head, and a failure stops the deploy before it serves.
-    # --proxy-headers: Render (and Vercel in front of it) are proxies, so the
-    # real client IP is in X-Forwarded-For; the login rate limits need it.
+    # --no-proxy-headers: X-Forwarded-For can be written by anyone, so nothing
+    # may rely on it. The API finds the visitor's IP itself (app/ratelimit.py).
+    # --no-access-log: the API writes its own, without personal data.
     startCommand: >-
       alembic upgrade head &&
-      uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+      uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-proxy-headers --no-access-log
     # /ping, not /health: Render calls this often, and /health would wake the
     # database every time (Neon's free compute hours would run out).
     healthCheckPath: /ping
@@ -38,6 +39,25 @@ services:
         value: /api/auth  # the browser reaches the API through the site's /api proxy
       - key: CORS_ORIGINS
         sync: false  # your Vercel URL, e.g. https://reelmind.vercel.app
+      # Where this service lives is behind Cloudflare, which writes the visitor's
+      # address into CF-Connecting-IP. For visits through the website, the same
+      # PROXY_SECRET must be set in Vercel (frontend/middleware.ts).
+      - key: TRUST_CLOUDFLARE_IP
+        value: "true"
+      - key: PROXY_SECRET
+        sync: false  # python -c "import secrets; print(secrets.token_urlsafe(48))"
+      - key: LOG_FORMAT
+        value: json
+      - key: DOCS_ENABLED
+        value: "false"
+      - key: PUBLIC_URL
+        sync: false  # your website's address: emails link to it
+      # Profile pictures (README > Profile pictures). Leave out: uploads are hidden.
+      - key: STORAGE_BACKEND
+        value: auto
+      # Email (README > Email). "off" hides password reset and verification.
+      - key: EMAIL_BACKEND
+        value: "off"
       # One small process: 5 + 5 connections is plenty, and well under
       # Neon's connection limit for its smallest compute size.
       - key: DB_POOL_SIZE

@@ -1,27 +1,33 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
+import { motion, useReducedMotionConfig, useScroll, useTransform } from 'motion/react';
 import { backdropUrl, posterUrl } from '../api/images';
 import { getMovie, getSimilarMovies } from '../api/movies';
 import { ComingSoon } from '../components/ComingSoon/ComingSoon';
+import { ErrorState } from '../components/ErrorState/ErrorState';
+import { WakingNotice } from '../components/ErrorState/WakingNotice';
 import { Icon } from '../components/Icon';
 import { LogWatchModal } from '../components/LogWatch/LogWatchModal';
 import { MovieRow } from '../components/MovieRow/MovieRow';
 import { PosterFallback } from '../components/PosterFallback/PosterFallback';
 import { ReactionButtons } from '../components/Reviews/ReactionButtons';
 import { Reviews } from '../components/Reviews/Reviews';
+import { ShareWithGroup } from '../components/ShareWithGroup/ShareWithGroup';
 import { SiteFooter } from '../components/SiteFooter/SiteFooter';
 import { Tilt } from '../components/Tilt/Tilt';
 import { TrailerModal } from '../components/TrailerModal/TrailerModal';
 import { useWatchlist } from '../context/watchlistContext';
 import { useAsync } from '../hooks/useAsync';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useFilmActivity } from '../hooks/useFilmActivity';
 import type { Movie } from '../types/movie';
 import { formatRating, formatRuntime, releaseYear } from '../utils/format';
 import './MovieDetailsPage.css';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
-const dateFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long', year: 'numeric' });
+// Release and watch dates have no time of day: read them as UTC, or they show
+// as the day before for anyone west of Greenwich.
+const dateFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 export function MovieDetailsPage() {
   // useParams reads the ":id" part of the URL /movie/:id.
@@ -30,15 +36,26 @@ export function MovieDetailsPage() {
   const movie = useAsync(() => getMovie(movieId), [movieId]);
   const similar = useAsync(() => getSimilarMovies(movieId), [movieId]);
 
+  useDocumentTitle(movie.status === 'success' ? (movie.data?.title ?? 'Not found') : null);
+
   if (movie.status === 'loading') {
     return (
       <section className="details details--loading" aria-busy="true">
         <div className="details__skeleton" />
+        <WakingNotice />
       </section>
     );
   }
 
-  if (movie.status === 'error' || !movie.data) {
+  if (movie.status === 'error') {
+    return (
+      <section className="page">
+        <ErrorState message="Could not load this film." onRetry={movie.reload} />
+      </section>
+    );
+  }
+
+  if (!movie.data) {
     return (
       <ComingSoon eyebrow="404" title="No such film">
         <p>
@@ -48,15 +65,28 @@ export function MovieDetailsPage() {
     );
   }
 
-  return <FilmPage film={movie.data} similar={similar.status === 'success' ? similar.data : []} />;
+  return (
+    <FilmPage
+      film={movie.data}
+      similar={similar.status === 'success' ? similar.data : []}
+      onRetrySimilar={similar.status === 'error' ? similar.reload : undefined}
+    />
+  );
 }
 
-function FilmPage({ film, similar }: { film: Movie; similar: Movie[] }) {
+interface FilmPageProps {
+  film: Movie;
+  similar: Movie[];
+  /** Set when "More like this" failed to load. */
+  onRetrySimilar?: () => void;
+}
+
+function FilmPage({ film, similar, onRetrySimilar }: FilmPageProps) {
   const [trailerOpen, setTrailerOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [justLogged, setJustLogged] = useState(false);
   const { has, toggle } = useWatchlist();
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReducedMotionConfig();
   // The backdrop moves slower than the page, which makes it feel far away.
   const { scrollY } = useScroll();
   const backdropY = useTransform(scrollY, [0, 700], [0, reduceMotion ? 0 : 140]);
@@ -82,7 +112,13 @@ function FilmPage({ film, similar }: { film: Movie; similar: Movie[] }) {
         <motion.div className="details__backdrop" style={{ y: backdropY }}>
           <motion.img
             key={film.id}
-            src={backdropUrl(film.backdropPath, 'original')}
+            src={backdropUrl(film.backdropPath, 'w1280')}
+            srcSet={
+              film.backdropPath
+                ? `${backdropUrl(film.backdropPath, 'w780')} 780w, ${backdropUrl(film.backdropPath, 'w1280')} 1280w`
+                : undefined
+            }
+            sizes="100vw"
             alt=""
             initial={{ opacity: 0, scale: 1.1 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -160,7 +196,7 @@ function FilmPage({ film, similar }: { film: Movie; similar: Movie[] }) {
                     <Icon name="play" /> Watch trailer
                   </button>
                 )}
-                <button type="button" className="btn btn--ghost" aria-pressed={saved} onClick={() => toggle(film.id)}>
+                <button type="button" className="btn btn--ghost" aria-pressed={saved} onClick={() => toggle(film)}>
                   <Icon name={saved ? 'check' : 'plus'} /> {saved ? 'On your watchlist' : 'Add to watchlist'}
                 </button>
                 <button
@@ -173,6 +209,7 @@ function FilmPage({ film, similar }: { film: Movie; similar: Movie[] }) {
                 <button type="button" className="btn btn--ghost" onClick={goToReviews}>
                   <Icon name="star" /> {activity.mine?.review ? 'Your review' : 'Rate & review'}
                 </button>
+                {activity.signedIn && <ShareWithGroup key={film.id} movieId={film.id} movieTitle={film.title} />}
                 <ReactionButtons activity={activity} />
               </motion.div>
               {activity.mine && activity.mine.timesWatched > 0 && (
@@ -245,6 +282,10 @@ function FilmPage({ film, similar }: { film: Movie; similar: Movie[] }) {
 
       {similar.length > 0 && (
         <MovieRow number={1} title="More like this" variant="poster" movies={similar} />
+      )}
+
+      {onRetrySimilar && (
+        <MovieRow number={1} title="More like this" error="Could not load similar films." onRetry={onRetrySimilar} />
       )}
 
       <SiteFooter />
