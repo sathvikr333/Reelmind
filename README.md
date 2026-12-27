@@ -35,7 +35,7 @@ A film diary and discovery site: search any film, keep a watchlist, log what you
 | Auth | Argon2id password hashing, JWT access tokens, rotating refresh tokens in an httpOnly cookie |
 | Frontend | React 19, TypeScript, Vite, React Router, Motion. Plain CSS with design tokens. |
 | Quality | pytest (90 tests against a real Postgres), Ruff, oxlint, GitHub Actions CI |
-| Deploy | Render (API + Postgres) and Vercel (frontend) |
+| Deploy | Vercel (website), Render (API), Neon (Postgres), UptimeRobot (keep-alive and alerts) |
 
 ## Design notes
 
@@ -76,7 +76,7 @@ frontend/
   src/api/        the only code that talks to the API
   src/pages/      one component per route
   src/components/ UI components, each with its own CSS file
-render.yaml       Render blueprint (API + database)
+render.yaml       Render blueprint (the API; the database is on Neon)
 frontend/vercel.json  Vercel config (/api proxy, SPA routing, security headers)
 ```
 
@@ -121,42 +121,90 @@ ruff check . ; ruff format --check .
 npm run lint ; npm run build
 ```
 
-## Deploy (Render + Vercel)
+## Deploy (Vercel + Render + Neon + UptimeRobot)
 
-The frontend calls the API through its own site, at `https://your-app.vercel.app/api/...`, and Vercel forwards those requests to Render. For the browser, the login cookie therefore belongs to the site, so `SameSite=Lax` keeps working and the API needs no cross-site cookies.
+All four services have free plans, and none needs a card.
 
-1. **Push the repo to GitHub.** Make sure `backend/.env` is not committed; it is gitignored.
-2. **Render: create the API and the database.**
-   1. In the Render dashboard, choose **New → Blueprint** and pick this repo. It reads `render.yaml` and creates:
-      - `reelmind-api`, a Python web service. It runs the migrations on every start, then uvicorn with proxy headers.
-      - `reelmind-db`, a Postgres 17 database. Render wires its URL into `DATABASE_URL` and generates a random `JWT_SECRET`.
-   2. When asked, set `TMDB_READ_TOKEN` to your token, and set `CORS_ORIGINS` to your Vercel URL, e.g. `https://your-app.vercel.app`.
-   3. Wait for the deploy, then open `https://reelmind-api-XXXX.onrender.com/health`. It should return `{"status":"ok","database":"connected"}`.
-   4. Optionally, load films from your own computer. Copy the database's **External Database URL** from Render, then run this from `backend/`:
+```
+Browser ──► https://reelmind.vercel.app           website (Vercel)
+        └─► https://reelmind.vercel.app/api/...   Vercel forwards to ──► API (Render) ──► Postgres (Neon)
+UptimeRobot ──► API /ping every 5 minutes, so the free API never falls asleep
+```
 
-      ```powershell
-      $env:DATABASE_URL = "<external URL>"; python -m scripts.seed_tmdb --pages 5
-      ```
+| Part | Service | Why |
+| --- | --- | --- |
+| Website | Vercel | Free, fast everywhere, redeploys on every push. `vercel.json` forwards `/api/*` to the API. |
+| API | Render | Runs Python natively from `render.yaml`; migrations run before each start. Deploys only after CI passes. |
+| Database | Neon | Free Postgres that doesn't expire (Render's free database is deleted after 30 days). |
+| Keep-alive and alerts | UptimeRobot | Calls `/ping` every 5 minutes, so the API never sleeps, and emails you if it goes down. |
 
-      The free plan has no Shell tab. Search also adds films on its own, as people search.
-3. **Vercel: create the frontend.**
-   1. In `frontend/vercel.json`, replace `REPLACE-WITH-YOUR-API.onrender.com` with your Render API's host. Commit and push.
-   2. In Vercel, choose **Add New → Project**, pick the repo, and set **Root Directory** to `frontend`. The Vite preset is detected automatically.
-   3. Add the environment variable `VITE_API_URL=/api` and deploy.
-4. **Check it.** On the Vercel URL:
-   1. Sign up, reload the page, and confirm you're still signed in.
-   2. Log a film and confirm it appears on your profile and in Analytics.
+**Why the `/api` forwarding:** the browser only ever talks to the website's own address. The login cookie is therefore a normal first-party cookie, `SameSite=Lax` keeps protecting it, and no cross-site cookie setup is needed.
 
-Things to know about the free plans:
-- Render's free web service sleeps after 15 minutes without traffic, so the first request after that takes about 30 seconds.
-- Render's free Postgres expires after 30 days. Upgrade it, or move the data, before then.
+**Why `/ping` and not `/health`:** `/health` runs a database query. Neon pauses after 5 idle minutes, and its free plan has a monthly compute allowance. A check every 5 minutes against `/health` would keep the database awake around the clock and use that allowance up. `/ping` only proves the API is running, so the database sleeps whenever nobody is using the site. It wakes in under a second when someone does.
 
-`backend/Dockerfile` is there for hosts that run containers, such as Fly.io, Railway or a VPS. Render doesn't need it.
+### 1. Neon: the database
+1. Sign up at [neon.com](https://neon.com) and create a project:
+   - **Region:** AWS Asia Pacific (Singapore), the same region as the API.
+   - **Postgres version:** 17.
+2. Open **Connect**, turn **Connection pooling off**, and copy the connection string. It looks like `postgresql://neondb_owner:...@ep-xxxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require...`.
+   - Use the direct string, not the `-pooler` one: migrations need a direct connection, and the API keeps its own small pool.
+   - The API accepts this string as it is; `config.py` switches it to the psycopg driver.
 
-To try the production-style `/api` proxy locally:
-- set `VITE_API_URL=/api` in `frontend/.env.local`
-- set `COOKIE_PATH=/api/auth` in `backend/.env`
-- restart both. `vite.config.ts` has the same proxy as `vercel.json`.
+### 2. Render: the API
+1. In the Render dashboard, choose **New → Blueprint** and pick this repo. It reads `render.yaml` and creates `reelmind-api`.
+2. When asked for values, paste:
+   - `DATABASE_URL`: the Neon connection string from step 1.
+   - `TMDB_READ_TOKEN`: your TMDB read token.
+   - `CORS_ORIGINS`: the website address you plan to use, e.g. `https://reelmind.vercel.app`. (Browsers reach the API through the `/api` forwarding, so this mainly matters for testing; it can be changed later.)
+
+   Render generates `JWT_SECRET` itself.
+3. Wait for the first deploy. It installs the dependencies, runs `alembic upgrade head` on Neon (creating every table), then starts the API.
+4. Check it:
+   - `https://reelmind-api-XXXX.onrender.com/ping` should return `{"status":"ok"}`.
+   - `/health` should return `{"status":"ok","database":"connected"}`.
+5. Optional: load films from your own computer. Run this from `backend/`:
+
+   ```powershell
+   $env:DATABASE_URL = "<Neon connection string>"; python -m scripts.seed_tmdb --pages 5
+   ```
+
+   Search also adds films on its own as people search.
+
+From now on, a push to `main` redeploys the API **only after the GitHub Actions checks pass** (`autoDeployTrigger: checksPass`).
+
+### 3. Vercel: the website
+1. In `frontend/vercel.json`, replace `REPLACE-WITH-YOUR-API.onrender.com` with your Render API's host. Commit and push.
+2. In Vercel, choose **Add New → Project** and pick the repo:
+   - **Root Directory:** `frontend`. The Vite preset is detected automatically.
+   - **Environment variable:** `VITE_API_URL=/api`.
+3. Deploy. If the address Vercel gives you differs from the one you put in `CORS_ORIGINS`, update it in Render's **Environment** tab.
+
+### 4. UptimeRobot: keep-alive and alerts
+1. Sign up at [uptimerobot.com](https://uptimerobot.com) (free plan).
+2. Add a monitor:
+   - **Type:** HTTP(s).
+   - **URL:** `https://reelmind-api-XXXX.onrender.com/ping`.
+   - **Interval:** 5 minutes.
+   - **Alert contact:** your email.
+
+   Use the Render address directly, not the Vercel `/api` one, so the monitor only touches the API.
+3. Don't add a 5-minute monitor on `/health`, for the reason above. The database is still checked on every deploy, because the migrations must reach it before the API starts.
+
+### 5. Check everything
+On the website:
+1. Sign up, reload the page, and confirm you're still signed in.
+2. Log a film, and check that it appears on your profile and in Analytics.
+3. Leave the site alone for 20 minutes, then open it again: it should load at once.
+
+### Good to know
+- **Free plan limits:** Render's free plan includes about 750 hours a month, enough for one service running all month. Neon's free plan includes 100 compute-hours per project per month and pauses after 5 idle minutes. Check each provider's current terms; free plans change.
+- **The keep-alive is a workaround:** Render's free plan is meant to sleep. If Render changes its rules, the API may sleep again, and the first visit would then take about a minute.
+- **Vercel deploys every push,** even if CI fails. The CI frontend job runs the same build, so a broken frontend shows up as a red check on GitHub.
+- **Docker:** `backend/Dockerfile` is there for hosts that run containers (Cloud Run, Fly.io, a VPS). This setup doesn't use it.
+- **Trying the `/api` forwarding locally:**
+  - set `VITE_API_URL=/api` in `frontend/.env.local`
+  - set `COOKIE_PATH=/api/auth` in `backend/.env`
+  - restart both. `vite.config.ts` has the same forwarding as `vercel.json`.
 
 ## Data
 

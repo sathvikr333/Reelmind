@@ -1,4 +1,5 @@
-# Render Blueprint: the API + its Postgres database.
+# Render Blueprint: the API only. The database is on Neon (free, doesn't
+# expire); the website is on Vercel. See README > Deploy.
 # Render dashboard -> New -> Blueprint -> pick this repo. Values marked
 # "sync: false" are asked for once in the dashboard (secrets never live here).
 services:
@@ -7,24 +8,26 @@ services:
     runtime: python
     rootDir: backend
     plan: free
-    region: singapore
+    region: singapore  # same region as the Neon database: every query crosses less distance
+    # Deploy a push to main only after GitHub Actions CI has passed on it.
+    autoDeployTrigger: checksPass
     buildCommand: pip install -r requirements.txt
     # Migrations run before the server starts, so the schema is always current.
-    # (Paid plans can move this to preDeployCommand.) alembic upgrade is safe
-    # to run on every start: it does nothing when the DB is already at head.
+    # alembic upgrade is safe to run on every start: it does nothing when the
+    # DB is already at head, and a failure stops the deploy before it serves.
     # --proxy-headers: Render (and Vercel in front of it) are proxies, so the
     # real client IP is in X-Forwarded-For; the login rate limits need it.
     startCommand: >-
       alembic upgrade head &&
       uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
-    healthCheckPath: /health
+    # /ping, not /health: Render calls this often, and /health would wake the
+    # database every time (Neon's free compute hours would run out).
+    healthCheckPath: /ping
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.11
       - key: DATABASE_URL
-        fromDatabase:
-          name: reelmind-db
-          property: connectionString  # postgres://... ; config.py switches it to psycopg
+        sync: false  # Neon's DIRECT connection string (not the -pooler one), see README
       - key: JWT_SECRET
         generateValue: true  # long random value made by Render, never in git
       - key: TMDB_READ_TOKEN
@@ -34,17 +37,10 @@ services:
       - key: COOKIE_PATH
         value: /api/auth  # the browser reaches the API through the site's /api proxy
       - key: CORS_ORIGINS
-        sync: false  # e.g. https://your-app.vercel.app
-      # The free database allows few connections: keep one process small.
+        sync: false  # your Vercel URL, e.g. https://reelmind.vercel.app
+      # One small process: 5 + 5 connections is plenty, and well under
+      # Neon's connection limit for its smallest compute size.
       - key: DB_POOL_SIZE
         value: "5"
       - key: DB_MAX_OVERFLOW
         value: "5"
-
-databases:
-  - name: reelmind-db
-    plan: free
-    region: singapore
-    databaseName: reelmind
-    user: reelmind
-    postgresMajorVersion: "17"

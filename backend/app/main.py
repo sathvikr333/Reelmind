@@ -37,8 +37,20 @@ app.include_router(users.router)
 app.include_router(diary.router)
 
 
+@app.get("/ping")
+def ping():
+    """Liveness only: answers without touching the database.
+
+    Uptime monitors and Render's health check call this every few minutes to
+    keep the free API awake. If they hit /health instead, every call would
+    also wake Neon (which pauses after 5 idle minutes) and use up its free
+    compute hours around the clock.
+    """
+    return {"status": "ok"}
+
+
 @app.get("/health")
 def health(db: Session = Depends(get_db)):
-    """Checks that the API is up AND can reach Postgres."""
+    """Readiness: checks that the API is up AND can reach Postgres."""
     db.execute(text("SELECT 1"))
     return {"status": "ok", "database": "connected"}
