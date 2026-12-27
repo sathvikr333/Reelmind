@@ -143,17 +143,24 @@ UptimeRobot ──► API /ping every 5 minutes, so the free API never falls asl
 **Why `/ping` and not `/health`:** `/health` runs a database query. Neon pauses after 5 idle minutes, and its free plan has a monthly compute allowance. A check every 5 minutes against `/health` would keep the database awake around the clock and use that allowance up. `/ping` only proves the API is running, so the database sleeps whenever nobody is using the site. It wakes in under a second when someone does.
 
 ### 1. Neon: the database
+Everything in this step happens on the Neon website. No tools to install.
+
 1. Sign up at [neon.com](https://neon.com) and create a project:
-   - **Region:** AWS Asia Pacific (Singapore), the same region as the API.
-   - **Postgres version:** 17.
-2. Open **Connect**, turn **Connection pooling off**, and copy the connection string. It looks like `postgresql://neondb_owner:...@ep-xxxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require...`.
-   - Use the direct string, not the `-pooler` one: migrations need a direct connection, and the API keeps its own small pool.
-   - The API accepts this string as it is; `config.py` switches it to the psycopg driver.
+   - **Region:** AWS Asia Pacific (Singapore), `aws-ap-southeast-1`, the same region as the API.
+   - **Postgres version:** 17 or 18. Both work. CI tests on 17, and nothing in the app depends on the difference.
+   - If Neon offers extras (Auth, Object Storage, AI Gateway, Functions, Realtime), skip them all. ReelMind has its own login, takes its images from TMDB, and runs its API on Render.
+2. Open the project, click **Connect**, turn **Connection pooling off**, and copy the connection string. It looks like `postgresql://neondb_owner:...@ep-xxxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require...`.
+   - **Check that it's the direct string:** the host must **not** contain `-pooler`, e.g. `ep-xxxx.ap-southeast-1...`, not `ep-xxxx-pooler.ap-southeast-1...`. Migrations need a direct connection, and the API keeps its own small pool.
+   - The API accepts the string as it is; `config.py` switches it to the psycopg driver.
+   - Treat it like a password: paste it only into Render (step 2), never into the repo or a chat.
+
+> [!NOTE]
+> Neon also has a command-line tool (`neon`), a guided setup prompt, and a plugin for AI coding agents. **None of them is needed to deploy ReelMind:** the connection string from the website is all Render needs. Avoid `neon link` for this: the `DATABASE_URL` it saves to a local `.env` may be the pooled string, and this setup needs the direct one.
 
 ### 2. Render: the API
 1. In the Render dashboard, choose **New → Blueprint** and pick this repo. It reads `render.yaml` and creates `reelmind-api`.
 2. When asked for values, paste:
-   - `DATABASE_URL`: the Neon connection string from step 1.
+   - `DATABASE_URL`: the Neon **direct** connection string from step 1 (no `-pooler` in the host).
    - `TMDB_READ_TOKEN`: your TMDB read token.
    - `CORS_ORIGINS`: the website address you plan to use, e.g. `https://reelmind.vercel.app`. (Browsers reach the API through the `/api` forwarding, so this mainly matters for testing; it can be changed later.)
 
