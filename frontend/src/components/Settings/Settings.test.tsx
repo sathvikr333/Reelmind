@@ -9,8 +9,8 @@ import { personDto, settingsDto } from '../../test/fixtures';
 import { renderApp, signedIn } from '../../test/render';
 import { API, server } from '../../test/server';
 
-const open = (section = '') =>
-  renderApp(<SettingsPage />, { at: `/settings/${section}`, path: '/settings/:section?' });
+const open = (section = '', { toasts = false } = {}) =>
+  renderApp(<SettingsPage />, { at: `/settings/${section}`, path: '/settings/:section?', toasts });
 
 /** Collects the JSON bodies sent to one address. */
 function record(method: 'patch' | 'post', path: string, reply: () => Response) {
@@ -121,7 +121,8 @@ describe('account and security', () => {
     expect(sent).toEqual([]);
     await userEvent.type(within(dialog).getByLabelText('Your password'), 'nope');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete for good' }));
-    expect(await within(dialog).findByText("That password isn't right.")).toBeInTheDocument();
+    expect(await within(dialog).findByText('That password isn’t right.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Your password')).toHaveFocus();
     expect(sent).toEqual([{ password: 'nope' }]);
   });
 
@@ -260,7 +261,7 @@ describe('notifications and preferences', () => {
   it('a failed preference is put back', async () => {
     signedIn();
     record('patch', '/me/settings/preferences', broken);
-    open('preferences');
+    open('preferences', { toasts: true });
     const autoplay = await screen.findByRole('switch', { name: /autoplay/i });
     await userEvent.click(autoplay);
     expect(await screen.findByText(/put back/i)).toBeInTheDocument();

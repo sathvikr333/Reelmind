@@ -1,0 +1,165 @@
+.toasts {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  z-index: calc(var(--z-modal) + 1); /* usable while a dialog is open */
+  width: min(420px, 100vw);
+  /* Only the messages take clicks, not the empty space around them. */
+  pointer-events: none;
+}
+
+.toasts__list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* Room around the messages belongs to a list that has any. */
+.toasts__list:not(:empty) {
+  padding: 0 var(--space-5) var(--space-3);
+}
+
+.toasts__list:last-child:not(:empty),
+.toasts__list:first-child:not(:empty):has(+ :empty) {
+  padding-bottom: var(--space-5);
+}
+
+/* Shaped like a cinema ticket: a coloured stub, then the message. */
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 56px;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-left: 3px solid var(--toast-colour);
+  border-radius: var(--radius-field);
+  background: var(--c-surface-2);
+  box-shadow: 0 18px 40px -18px var(--c-shadow);
+  color: var(--c-text);
+  font-size: 0.92rem;
+  pointer-events: auto;
+  animation: toast-in 0.42s var(--ease-out);
+}
+
+.toast--success {
+  --toast-colour: var(--c-gold);
+}
+
+.toast--info {
+  --toast-colour: var(--c-text-faint);
+}
+
+.toast--warning,
+.toast--error {
+  --toast-colour: var(--c-red);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+.toast__icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--toast-colour);
+}
+
+.toast__text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2) 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.toast__action,
+.toast__close {
+  flex: none;
+  min-height: 44px;
+  border-radius: var(--radius-pill);
+}
+
+.toast__action {
+  padding: 0 var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  font-weight: 700;
+}
+
+.toast__close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  color: var(--c-text-muted);
+}
+
+.toast__close svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (hover: hover) {
+  .toast__action:hover {
+    border-color: var(--c-text);
+  }
+
+  .toast__close:hover {
+    color: var(--c-text);
+  }
+}
+
+@media (max-width: 820px) {
+  .toasts {
+    left: 0;
+    width: auto;
+    max-width: 480px;
+    margin-inline: auto;
+    bottom: calc(var(--bottom-bar-h) + env(safe-area-inset-bottom));
+  }
+
+  .toasts__list:not(:empty) {
+    padding-inline: var(--space-3);
+  }
+
+  .toasts__list:last-child:not(:empty),
+  .toasts__list:first-child:not(:empty):has(+ :empty) {
+    padding-bottom: var(--space-3);
+  }
+}
+
+/* Above the "Reconnecting" note (AuthProvider), so both can be read. */
+body:has(.reconnecting) .toasts {
+  margin-bottom: 64px;
+}
+
+/* The phone's menu fills the left side down to its last link: stay behind it. */
+body:not([data-dialog-open]):has(.sidebar--drawer.is-open) .toasts {
+  z-index: var(--z-sidebar);
+}
+
+/* A dialog's buttons are at the bottom, so the messages go to the top. */
+body[data-dialog-open] .toasts {
+  top: 0;
+  right: 0;
+  bottom: auto;
+  left: 0;
+  width: auto;
+  max-width: 480px;
+  margin-inline: auto;
+  padding-top: env(safe-area-inset-top);
+}
+
+body[data-dialog-open] .toasts__list:not(:empty) {
+  padding-top: var(--space-3);
+  padding-bottom: var(--space-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

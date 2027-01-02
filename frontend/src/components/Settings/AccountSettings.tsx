@@ -3,34 +3,40 @@ import { useNavigate } from 'react-router-dom';
 import { changePassword, deleteAccount, endOneSession, getSessions, logoutEverywhere, requestVerification } from '../../api/account';
 import type { SessionUser } from '../../api/auth';
 import { ApiError } from '../../api/client';
-import { getFeatures } from '../../api/settings';
 import { useAuth } from '../../context/authContext';
+import { useFeatures } from '../../context/featuresContext';
+import { useToast } from '../../context/toastContext';
 import { useAsync } from '../../hooks/useAsync';
+import { useFormErrors } from '../../hooks/useFormErrors';
 import type { Session } from '../../types/settings';
+import { atField, explainError } from '../../utils/explainError';
+import * as rules from '../../utils/rules';
 import { PasswordField } from '../Auth/PasswordField';
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import { ErrorState } from '../ErrorState/ErrorState';
+import { FormMessage } from '../Field/Field';
+import { TwoFactorSettings } from '../TwoFactor/TwoFactorSettings';
 
 const dateFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' });
 const timeFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
-const sentence = (e: unknown, otherwise: string) =>
-  e instanceof ApiError && typeof e.detail === 'string' ? e.detail : otherwise;
 
 export function AccountSettings({ user }: { user: SessionUser }) {
-  // Changing the password ends the other sessions: the list reloads.
-  const [passwordChanges, setPasswordChanges] = useState(0);
+  // A new password or two-factor sign-in ends the other sessions: the list reloads.
+  const [endings, setEndings] = useState(0);
+  const othersEnded = () => setEndings((n) => n + 1);
   return (
     <>
       <Identity user={user} />
-      <Password onChanged={() => setPasswordChanges((n) => n + 1)} />
-      <Devices key={passwordChanges} />
+      <Password onChanged={othersEnded} />
+      <TwoFactorSettings onEnabled={othersEnded} />
+      <Devices key={endings} />
       <Danger />
     </>
   );
 }
 
 function Identity({ user }: { user: SessionUser }) {
-  const features = useAsync(getFeatures, []);
+  const { features, status, reload } = useFeatures();
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [error, setError] = useState('');
   const result = useRef<HTMLParagraphElement>(null);
@@ -47,7 +53,7 @@ function Identity({ user }: { user: SessionUser }) {
       await requestVerification();
       setState('sent');
     } catch (e) {
-      setError(sentence(e, 'Couldn’t send the email. Please try again.'));
+      setError(explainError(e).message);
       setState('idle');
     }
   }
@@ -63,13 +69,13 @@ function Identity({ user }: { user: SessionUser }) {
           {user.email} <span className="settings__badge">{user.emailVerified ? 'Verified' : 'Not verified'}</span>
         </dd>
       </dl>
-      {!user.emailVerified && features.status === 'error' && (
-        <ErrorState message="Couldn’t check whether email is available." onRetry={features.reload} />
+      {!user.emailVerified && status === 'error' && (
+        <ErrorState message="Couldn’t check whether email is available." onRetry={reload} />
       )}
-      {!user.emailVerified && features.status === 'success' && !features.data.email && (
+      {!user.emailVerified && status === 'success' && !features.email && (
         <p className="settings__note">Email verification isn’t available on this server.</p>
       )}
-      {!user.emailVerified && features.status === 'success' && features.data.email && (
+      {!user.emailVerified && status === 'success' && features.email && (
         <>
           {state !== 'sent' && (
             <button
@@ -86,11 +92,7 @@ function Identity({ user }: { user: SessionUser }) {
       <p className="settings__ok" role="status" ref={result} tabIndex={-1}>
         {state === 'sent' && 'Sent. Check your inbox: the link works once, for 24 hours.'}
       </p>
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      )}
+      <FormMessage message={error} />
     </div>
   );
 }
@@ -101,72 +103,74 @@ function Password({ onChanged }: { onChanged: () => void }) {
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
   const [busy, setBusy] = useState(false);
-  // `field` says which input the message belongs to; none = the whole form.
-  const [problem, setProblem] = useState<{ field?: 'current' | 'next' | 'again'; message: string }>({ message: '' });
-  const [done, setDone] = useState(false);
-  const errorFor = (field: typeof problem.field) => (problem.field === field ? problem.message : undefined);
+  const { show } = useToast();
+  const errors = useFormErrors({
+    current: current ? '' : 'Enter your current password.',
+    next: rules.newPassword(next),
+    again: rules.sameAs(again, next),
+  });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
-    setDone(false);
-    if (!current) return setProblem({ field: 'current', message: 'Enter your current password.' });
-    if (next.length < 8 || next.length > 128) {
-      return setProblem({ field: 'next', message: 'Use between 8 and 128 characters for the new password.' });
-    }
-    if (next !== again) return setProblem({ field: 'again', message: 'The two new passwords don’t match.' });
-    setProblem({ message: '' });
+    if (busy || !errors.check()) return;
     setBusy(true);
     try {
       updateUser(await changePassword(current, next));
       setCurrent('');
       setNext('');
       setAgain('');
-      setDone(true);
+      errors.reset(); // the emptied fields aren't mistakes
+      show({ kind: 'success', text: 'Password changed. Your other devices have been signed out.' });
       onChanged();
     } catch (e) {
-      setProblem({
-        field: e instanceof ApiError && e.code === 'wrong_password' ? 'current' : undefined,
-        message: sentence(e, 'Couldn’t change your password. Please try again.'),
-      });
+      errors.fail(
+        e,
+        e instanceof ApiError && e.code === 'wrong_password'
+          ? atField('current', 'That password isn’t right.')
+          : explainError(e, {
+              current_password: { field: 'current', text: 'That password isn’t right.' },
+              new_password: { field: 'next', text: rules.PASSWORD_RULE },
+            }),
+      );
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form className="card-panel settings__form" onSubmit={submit} noValidate>
+    <form className="card-panel settings__form" ref={errors.form} onSubmit={submit} noValidate>
       <h3 className="settings__heading">Change password</h3>
       <PasswordField
         label="Current password"
         value={current}
-        onChange={setCurrent}
+        onChange={(value) => {
+          setCurrent(value);
+          errors.changed('current');
+        }}
         autoComplete="current-password"
-        error={errorFor('current')}
+        error={errors.errorOf('current')}
       />
       <PasswordField
         label="New password"
         value={next}
-        onChange={setNext}
+        onChange={(value) => {
+          setNext(value);
+          errors.changed('next');
+        }}
+        onLeave={() => errors.leave('next', next)}
         autoComplete="new-password"
         hint="At least 8 characters."
-        error={errorFor('next')}
+        error={errors.errorOf('next')}
       />
       <PasswordField
         label="New password again"
         value={again}
         onChange={setAgain}
+        onLeave={() => errors.leave('again', again)}
         autoComplete="new-password"
-        error={errorFor('again')}
+        error={errors.errorOf('again')}
       />
-      {!problem.field && problem.message && (
-        <p className="form-error" role="alert">
-          {problem.message}
-        </p>
-      )}
-      <p className="settings__ok" role="status">
-        {done && 'Password changed. Your other devices have been signed out.'}
-      </p>
+      <FormMessage message={errors.message} reference={errors.reference} />
       <div>
         <button type="submit" className="btn btn--primary" aria-disabled={busy || undefined}>
           {busy ? 'Changing…' : 'Change password'}

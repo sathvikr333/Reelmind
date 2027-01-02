@@ -26,12 +26,12 @@
 }
 
 .stars__star.is-on {
-  color: var(--c-gold);
+  color: var(--c-star);
 }
 
 .stars__star.is-on svg {
   fill: currentColor;
-  filter: drop-shadow(0 0 6px rgba(255, 208, 0, 0.45));
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--c-star) 45%, transparent));
 }
 
 .stars__star:active {

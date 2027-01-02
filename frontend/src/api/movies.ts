@@ -130,13 +130,12 @@ export async function getMovie(id: number): Promise<Movie | undefined> {
   A guest's watchlist is only ids, so this fetches each saved film (signed-in
   lists come whole from GET /me/watchlist). One failure doesn't lose the rest.
 */
-export async function getMoviesByIds(ids: number[]): Promise<{ movies: Movie[]; failed: number }> {
+export async function getMoviesByIds(ids: number[]): Promise<Map<number, Movie | 'gone' | 'failed'>> {
   const results = await Promise.allSettled(ids.map(getMovie));
-  return {
-    // undefined = the film was removed from the catalogue
-    movies: results.flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : [])),
-    failed: results.filter((r) => r.status === 'rejected').length,
-  };
+  return new Map(
+    // 'gone' = the film was removed from the catalogue
+    results.map((r, i) => [ids[i], r.status === 'rejected' ? 'failed' : (r.value ?? 'gone')]),
+  );
 }
 
 /*

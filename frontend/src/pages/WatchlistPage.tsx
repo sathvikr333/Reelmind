@@ -1,27 +1,24 @@
 import { Link } from 'react-router-dom';
-import { getMoviesByIds } from '../api/movies';
 import { useWatchlist } from '../context/watchlistContext';
-import { useAsync } from '../hooks/useAsync';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useFilmsByIds } from '../hooks/useFilmsByIds';
 import { MovieCard } from '../components/MovieCard/MovieCard';
 import { PageHeader } from '../components/PageHeader/PageHeader';
 import { ComingSoon } from '../components/ComingSoon/ComingSoon';
 import { ErrorState } from '../components/ErrorState/ErrorState';
 import { WakingNotice } from '../components/ErrorState/WakingNotice';
-import './WatchlistPage.css';
+import { FilmGridSkeleton, FilmSkeleton, Loading } from '../components/Skeleton/Skeleton';
 
+const NONE: number[] = [];
 const films = (n: number) => `${n} ${n === 1 ? 'film' : 'films'}`;
 
 export function WatchlistPage() {
   const { ids, movies, status, pending, retry } = useWatchlist();
   useDocumentTitle('Watchlist');
   // Guests only have ids, so their films are fetched here; a signed-in list
-  // already arrived whole. Re-fetches when the ids change.
+  // already arrived whole.
   const guest = movies === null && status === 'ready';
-  const fetched = useAsync(
-    () => (guest ? getMoviesByIds(ids) : Promise.resolve({ movies: [], failed: 0 })),
-    [guest, ids.join(',')],
-  );
+  const fetched = useFilmsByIds(guest ? ids : NONE);
 
   if (status === 'ready' && ids.length === 0 && pending === 0) {
     return (
@@ -34,9 +31,8 @@ export function WatchlistPage() {
     );
   }
 
-  const shown = movies ?? (fetched.status === 'success' ? fetched.data.movies : []);
-  const loading = status === 'loading' || (guest && fetched.status === 'loading');
-  const someFailed = guest && fetched.status === 'success' && fetched.data.failed > 0;
+  const shown = movies?.map((movie) => ({ id: movie.id, movie })) ?? fetched.films;
+  const fetching = shown.some((film) => film.movie === null);
 
   return (
     <section className="page watchlist">
@@ -46,20 +42,25 @@ export function WatchlistPage() {
       {status === 'ready' && pending > 0 && (
         <ErrorState message={`${films(pending)} not saved to your account yet.`} onRetry={retry} />
       )}
-      {someFailed && <ErrorState message="Some films could not be loaded." onRetry={fetched.reload} />}
+      {fetched.failed > 0 && <ErrorState message="Some films could not be loaded." onRetry={fetched.retry} />}
 
       {shown.length > 0 && (
         <div className="film-grid">
-          {shown.map((movie) => (
-            <MovieCard key={movie.id} movie={movie} />
-          ))}
+          {shown.map(({ id, movie }) => (movie ? <MovieCard key={id} movie={movie} /> : <FilmSkeleton key={id} />))}
         </div>
       )}
-      {loading && shown.length === 0 && (
+      {fetching && (
         <>
-          <p className="watchlist__note">Loading your films…</p>
+          <p className="visually-hidden" role="status">
+            Loading your films…
+          </p>
           <WakingNotice />
         </>
+      )}
+      {status === 'loading' && shown.length === 0 && (
+        <Loading what="your films">
+          <FilmGridSkeleton />
+        </Loading>
       )}
     </section>
   );

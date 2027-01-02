@@ -2,15 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { finishSignOut, logout, toSessionUser, type SessionUser } from '../api/auth';
 import { endSession, getSessionUserId, onSession, refreshSession, SESSION_HINT } from '../api/client';
 import { onTabMessage } from '../api/tabs';
-import { AuthModal } from '../components/Auth/AuthModal';
+import { AuthDialog } from '../components/Auth/AuthDialog';
 import { AuthContext, type AuthMode, type AuthValue } from './authContext';
+import { FeaturesProvider } from './FeaturesProvider';
 import './AuthProvider.css';
+import { storage } from '../utils/storage';
 
 // Waits between the (at most three) attempts to restore a session.
 const BACKOFF_MS = [1000, 3000];
 
 const sameUser = (a: SessionUser, b: SessionUser) => (Object.keys(b) as (keyof SessionUser)[]).every((k) => a[k] === b[k]);
-const hasHint = () => localStorage.getItem(SESSION_HINT) !== null;
+const hasHint = () => storage.get(SESSION_HINT) !== null;
 
 /*
   Holds "who is signed in" and whether the login/sign-up dialog is open.
@@ -57,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // The old pretend login kept the user in localStorage: remove it.
-    localStorage.removeItem('reelmind.user');
+    storage.remove('reelmind.user');
 
     const stopSession = onSession((event) => {
       if (event.type === 'unavailable') {
@@ -134,7 +136,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={value}>
-      {children}
+      <FeaturesProvider>
+        {children}
+        <AuthDialog open={mode !== null} onClose={value.closeAuth} />
+      </FeaturesProvider>
       {reconnecting && (
         <div className="reconnecting" role="status">
           <span>Reconnecting to your account…</span>
@@ -143,7 +148,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           </button>
         </div>
       )}
-      <AuthModal />
     </AuthContext.Provider>
   );
 }

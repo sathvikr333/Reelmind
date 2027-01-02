@@ -3,8 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { deleteGroup, editGroup, type GroupFields as Fields } from '../../api/groups';
 import type { Group } from '../../types/social';
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
-import { errorText } from './errorText';
+import { useFormErrors } from '../../hooks/useFormErrors';
+import { explainError } from '../../utils/explainError';
+import { FormMessage } from '../Field/Field';
 import { GroupFields } from './GroupFields';
+import { GROUP_FIELDS, groupMistakes } from './groupRules';
 
 const fieldsOf = (group: Group): Fields => ({
   name: group.name,
@@ -25,8 +28,7 @@ export function GroupSettings({ group, onChange }: { group: Group; onChange: (gr
   const [fields, setFields] = useState(() => fieldsOf(group));
   const [busy, setBusy] = useState(false);
   const saving = useRef(false); // a second submit can arrive before "busy" renders
-  const [nameError, setNameError] = useState('');
-  const [error, setError] = useState('');
+  const errors = useFormErrors(groupMistakes(fields));
   const [said, setSaid] = useState('');
   const [deleting, setDeleting] = useState(false);
   const isOwner = group.myRole === 'owner';
@@ -34,15 +36,9 @@ export function GroupSettings({ group, onChange }: { group: Group; onChange: (gr
   async function save(event: FormEvent) {
     event.preventDefault();
     if (saving.current) return;
-    const form = event.currentTarget as HTMLFormElement;
     setSaid('');
-    setError('');
+    if (!errors.check()) return;
     const next = { ...fields, name: fields.name.trim(), description: fields.description.trim() };
-    if (!next.name) {
-      setNameError('Give the group a name.');
-      form.querySelector<HTMLInputElement>('input[type="text"]')?.focus();
-      return;
-    }
     const changed = changes(fieldsOf(group), next);
     if (Object.keys(changed).length === 0) {
       setSaid('Nothing to save.');
@@ -57,7 +53,7 @@ export function GroupSettings({ group, onChange }: { group: Group; onChange: (gr
       setFields((now) => (now === fields ? fieldsOf(saved) : now));
       setSaid('Saved.');
     } catch (e) {
-      setError(errorText(e, 'Could not save. Please try again.'));
+      errors.fail(e, explainError(e, GROUP_FIELDS));
     } finally {
       saving.current = false;
       setBusy(false);
@@ -66,14 +62,10 @@ export function GroupSettings({ group, onChange }: { group: Group; onChange: (gr
 
   return (
     <div className="group-settings">
-      <form className="card-panel group-settings__form" onSubmit={save} noValidate>
+      <form className="card-panel group-settings__form" ref={errors.form} onSubmit={save} noValidate>
         <h2 className="group-section__title">Group settings</h2>
-        <GroupFields value={fields} onChange={setFields} canChangeVisibility={isOwner} coverPath={group.coverPath} nameError={nameError} />
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
+        <GroupFields value={fields} onChange={setFields} canChangeVisibility={isOwner} coverPath={group.coverPath} errors={errors} />
+        <FormMessage message={errors.message} reference={errors.reference} />
         <div className="sheet__actions">
           <button type="submit" className="btn btn--primary" aria-disabled={busy || undefined}>
             {busy ? 'Saving…' : 'Save changes'}

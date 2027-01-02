@@ -36,12 +36,15 @@ export function PersonPage() {
 
   if (person.status === 'loading') {
     return (
-      <section className="page person" aria-busy="true">
+      <section className="page actor" aria-busy="true">
         <p className="visually-hidden" role="status">
           Loading person…
         </p>
-        <div className="person__head">
-          <div className="person__photo film-grid__skeleton" />
+        <div className="actor__head">
+          <div className="actor__photo film-grid__skeleton" />
+          <div className="actor__title">
+            <div className="actor__name-skeleton film-grid__skeleton" />
+          </div>
         </div>
         <WakingNotice />
       </section>
@@ -49,7 +52,7 @@ export function PersonPage() {
   }
   if (person.status === 'error') {
     return (
-      <section className="page person">
+      <section className="page actor">
         <ErrorState message="Could not load this person." onRetry={person.reload} />
       </section>
     );
@@ -76,32 +79,39 @@ function PersonView({ person }: { person: FilmPerson }) {
 
   return (
     <>
-      <section className="page person">
-        <Link to={from ? `/movie/${from.id}` : '/'} className="btn btn--link person__back">
+      <section className="page actor">
+        <Link to={from ? `/movie/${from.id}` : '/'} className="btn btn--link actor__back">
           <Icon name="chevron-left" /> {from ? `Back to ${from.title}` : 'Back to home'}
         </Link>
 
-        <header className="person__head">
-          <Tilt className="person__photo" degrees={8}>
+        <header className="actor__head">
+          <Tilt className="actor__photo" degrees={8}>
             <motion.div
               className="actor-photo"
               initial={{ opacity: 0, y: 40, rotateY: -18 }}
               animate={{ opacity: 1, y: 0, rotateY: 0 }}
               transition={{ duration: 1, ease: EASE }}
             >
-              <Avatar name={initials(person.name)} src={profileUrl(person.profilePath, 'h632')} size="100%" />
+              <Avatar name={initials(person.name)} src={profileUrl(person.profilePath, 'h632')} size="100%" eager />
             </motion.div>
           </Tilt>
           <motion.div
-            className="person__info"
+            className="actor__title"
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.8, ease: EASE, delay: 0.1 }}
+          >
+            {person.knownFor && <p className="actor__eyebrow">{person.knownFor}</p>}
+            <h1 className="actor__name">{person.name}</h1>
+          </motion.div>
+          <motion.div
+            className="actor__info"
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, ease: EASE, delay: 0.2 }}
           >
-            {person.knownFor && <p className="person__eyebrow">{person.knownFor}</p>}
-            <h1 className="person__name">{person.name}</h1>
             {facts.length > 0 && (
-              <dl className="person__facts">
+              <dl className="actor__facts">
                 {facts.map(([label, value]) => (
                   <div key={label}>
                     <dt>{label}</dt>
@@ -115,10 +125,10 @@ function PersonView({ person }: { person: FilmPerson }) {
         </header>
 
         <section aria-labelledby="films-title">
-          <h2 id="films-title" className="person__h2">
+          <h2 id="films-title" className="actor__h2">
             Filmography{' '}
             {person.filmsTotal > 0 && (
-              <span className="person__count">
+              <span className="actor__count">
                 {person.filmsTotal.toLocaleString('en')} {person.filmsTotal === 1 ? 'film' : 'films'}
               </span>
             )}
@@ -146,16 +156,16 @@ function Biography({ text }: { text: string | null }) {
   const long = (text?.length ?? 0) > LONG_BIO;
   return (
     <section aria-labelledby="bio-title">
-      <h2 id="bio-title" className="person__h2">
+      <h2 id="bio-title" className="actor__h2">
         Biography
       </h2>
-      <p id="person-bio" className={`person__bio${long && !open ? ' is-clamped' : ''}`}>
+      <p id="person-bio" className={`actor__bio${long && !open ? ' is-clamped' : ''}`}>
         {text ?? 'No biography yet.'}
       </p>
       {long && (
         <button
           type="button"
-          className="btn btn--link person__more"
+          className="btn btn--link actor__more"
           aria-expanded={open}
           aria-controls="person-bio"
           onClick={() => setOpen(!open)}
@@ -177,7 +187,7 @@ function Filmography({ personId }: { personId: number }) {
           Loading filmography…
         </p>
         <div className="film-grid" aria-hidden="true">
-          {Array.from({ length: 6 }, (_, i) => (
+          {Array.from({ length: 12 }, (_, i) => (
             <div key={i} className="film-grid__skeleton" />
           ))}
         </div>
@@ -185,16 +195,16 @@ function Filmography({ personId }: { personId: number }) {
     );
   }
   if (paged.status === 'error') return <ErrorState message="Could not load the filmography." onRetry={paged.reload} />;
-  if (paged.items.length === 0) return <p className="person__note">No films listed yet.</p>;
+  if (paged.items.length === 0) return <p className="actor__note">No films listed yet.</p>;
   // If TMDB's list changes while you read, the next page could repeat a film.
   const films = [...new Map(paged.items.map((film) => [film.tmdbId, film])).values()];
   return (
     <>
       <ul className="film-grid">
         {films.map((film) => (
-          <li key={film.tmdbId} className="person__film">
+          <li key={film.tmdbId} className="actor__film">
             {film.movie ? <MovieCard movie={film.movie} /> : <UnlinkedCard film={film} />}
-            {film.character && <p className="person__role">as {film.character}</p>}
+            {film.character && <p className="actor__role">as {film.character}</p>}
           </li>
         ))}
       </ul>

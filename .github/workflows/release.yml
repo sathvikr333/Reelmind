@@ -1,0 +1,66 @@
+# After CI passes on main, Render deploys the API. This waits for that version
+# to be live, tries it, and goes back to the one before if it doesn't work.
+# Off until the repository VARIABLE `API_URL` exists: see docs/OPERATIONS.md.
+name: Release check
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main, staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false  # never stop a rollback halfway; the newest waiting one runs next
+
+jobs:
+  check:
+    # A push to OUR main. A fork can also have a branch called main, and its
+    # pull request must never reach the secrets below.
+    if: >-
+      vars.API_URL != '' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+          fetch-depth: 0  # to see whether the live version has the same backend
+      - name: Check the release, and go back if it is broken
+        env:
+          # Values go through the environment, never into the command's text.
+          API_URL: ${{ vars.API_URL }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+        run: python3 backend/scripts/check_release.py --api "$API_URL" ${SITE_URL:+--site "$SITE_URL"} --commit "$COMMIT" --rollback
+
+  # The same questions to staging. Nothing to roll back there, and no secrets.
+  staging:
+    if: >-
+      vars.STAGING_API_URL != '' &&
+      github.event.workflow_run.head_branch == 'staging' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          API_URL: ${{ vars.STAGING_API_URL }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: python3 backend/scripts/check_release.py --api "$API_URL" --commit "$COMMIT"

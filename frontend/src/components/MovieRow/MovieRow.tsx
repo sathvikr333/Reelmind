@@ -126,6 +126,8 @@ export function MovieRow({ number, title, movies, loading = false, error, onRetr
               <div key={i} className={`row__item row__skeleton row__skeleton--${variant}`} aria-hidden="true" />
             ))}
 
+          {!error && !loading && movies?.length === 0 && <p className="row__message">No films here right now.</p>}
+
           {!error && !loading && movies?.map((movie) => (
             <div className="row__item" key={movie.id}>
               <MovieCard movie={movie} variant={variant} />

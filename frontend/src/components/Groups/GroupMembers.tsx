@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { getMembers, removeMember, setRole, transferGroup } from '../../api/groups';
+import { useToast } from '../../context/toastContext';
 import type { Group, GroupMember } from '../../types/social';
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import { ErrorState } from '../ErrorState/ErrorState';
 import { PersonRow } from '../PersonRow/PersonRow';
+import { Loading } from '../Skeleton/Skeleton';
+import { GroupMembersSkeleton } from './GroupSkeletons';
 import { errorText } from './errorText';
 import { ROLE_NAMES } from './roles';
 import { InvitePanel } from './InvitePanel';
@@ -27,24 +30,23 @@ export function GroupMembers({ group, me, onChange }: GroupMembersProps) {
   const members = useEditable(() => getMembers(group.id), [group.id]);
   const [confirm, setConfirm] = useState<{ kind: 'remove' | 'transfer'; member: GroupMember } | null>(null);
   const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
-  const [said, setSaid] = useState('');
+  const toast = useToast();
   const [heading, focusHeading] = useFocusTarget();
   const isOwner = group.myRole === 'owner';
   const manages = isOwner || group.myRole === 'admin';
+
+  const say = (kind: 'success' | 'error', text: string) => toast.show({ kind, text, key: `group-members:${group.id}` });
 
   async function toggleAdmin(member: GroupMember) {
     if (busy) return;
     const { username } = member.person;
     setBusy(username);
-    setError('');
-    setSaid('');
     try {
       const updated = await setRole(group.id, username, member.role === 'admin' ? 'member' : 'admin');
       members.update((list) => list.map((m) => (m.person.username === username ? updated : m)));
-      setSaid(`${nameOf(member)} is now ${updated.role === 'admin' ? 'an admin' : 'a member'}.`);
+      say('success', `${nameOf(member)} is now ${updated.role === 'admin' ? 'an admin' : 'a member'}.`);
     } catch (e) {
-      setError(errorText(e, 'Could not change the role. Please try again.'));
+      say('error', errorText(e, 'Could not change the role. Please try again.'));
     } finally {
       setBusy('');
     }
@@ -57,7 +59,7 @@ export function GroupMembers({ group, me, onChange }: GroupMembersProps) {
       await removeMember(group.id, username);
       members.update((list) => list.filter((m) => m.person.username !== username));
       onChange({ ...group, memberCount: group.memberCount - 1 });
-      setSaid(`${nameOf(member)} was removed.`);
+      say('success', `${nameOf(member)} was removed.`);
     } else {
       const updated = await transferGroup(group.id, username);
       members.update((list) =>
@@ -67,7 +69,7 @@ export function GroupMembers({ group, me, onChange }: GroupMembersProps) {
         }),
       );
       onChange(updated);
-      setSaid(`${nameOf(member)} now owns the group. You are an admin.`);
+      say('success', `${nameOf(member)} now owns the group. You are an admin.`);
     }
     focusHeading();
   }
@@ -78,18 +80,10 @@ export function GroupMembers({ group, me, onChange }: GroupMembersProps) {
         <h2 ref={heading} tabIndex={-1} className="group-section__title">
           Members
         </h2>
-        <p className="visually-hidden" role="status">
-          {said}
-        </p>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
         {members.status === 'loading' && (
-          <p className="note" role="status">
-            Loading members…
-          </p>
+          <Loading what="members">
+            <GroupMembersSkeleton />
+          </Loading>
         )}
         {members.status === 'error' && <ErrorState message="Could not load the members." onRetry={members.reload} />}
         {members.data && (

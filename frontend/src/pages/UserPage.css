@@ -32,13 +32,13 @@
   aspect-ratio: 1;
   border-radius: 28px;
   background:
-    radial-gradient(120% 120% at 20% 10%, rgba(255, 255, 255, 0.22), transparent 45%),
-    linear-gradient(145deg, var(--c-red), #8c0f27 70%);
+    radial-gradient(120% 120% at 20% 10%, color-mix(in srgb, var(--c-light) 22%, transparent), transparent 45%),
+    linear-gradient(145deg, var(--c-red-fill), var(--c-red-dark) 70%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 1px 0 color-mix(in srgb, var(--c-light) 30%, transparent),
     0 30px 60px -24px var(--c-red-glow),
-    0 12px 24px -12px rgba(0, 0, 0, 0.9);
-  color: #050505;
+    0 12px 24px -12px color-mix(in srgb, var(--c-shadow) 90%, transparent);
+  color: var(--c-on-accent);
   font-family: var(--font-display);
   font-size: clamp(3rem, 6vw, 4.4rem);
   transform-style: preserve-3d;
@@ -157,16 +157,12 @@
   bottom: 0; /* lower would be cut off by the scrolling strip */
   left: 0;
   height: 2px;
-  background: var(--c-red);
+  background: var(--c-red-fill);
 }
 
 .user-note {
   margin: var(--space-5) 0;
   color: var(--c-text-muted);
-}
-
-.user-note--error {
-  color: var(--c-red);
 }
 
 /* ---- diary timeline ---- */
@@ -182,7 +178,7 @@
   z-index: var(--z-raised);
   margin-bottom: var(--space-3);
   padding: 6px 0;
-  background: linear-gradient(180deg, var(--c-black) 70%, transparent);
+  background: linear-gradient(180deg, var(--c-bg) 70%, transparent);
   font-family: var(--font-display);
   font-weight: 400;
   font-size: 1.6rem;
@@ -224,8 +220,8 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: var(--c-red);
-  box-shadow: 0 0 0 4px var(--c-black);
+  background: var(--c-red-fill);
+  box-shadow: 0 0 0 4px var(--c-bg);
   content: '';
   transform: translateY(-50%);
 }
@@ -247,7 +243,7 @@
   align-items: center;
   gap: 14px;
   min-width: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-field);
 }
 
 .diary__poster {
@@ -258,7 +254,7 @@
   overflow: hidden;
   border-radius: 4px;
   background: var(--c-surface-2);
-  box-shadow: 0 10px 20px -12px rgba(0, 0, 0, 0.9);
+  box-shadow: 0 10px 20px -12px color-mix(in srgb, var(--c-shadow) 90%, transparent);
   transition: transform 0.35s var(--ease-out);
 }
 
@@ -327,6 +323,11 @@
   transition:
     color 0.2s,
     border-color 0.2s;
+}
+
+.diary__delete[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: progress;
 }
 
 .diary__delete svg {
@@ -512,7 +513,7 @@
   background: var(--c-surface-2);
   box-shadow:
     0 0 0 1px var(--c-line),
-    0 22px 30px -18px rgba(0, 0, 0, 0.7);
+    0 22px 30px -18px color-mix(in srgb, var(--c-shadow) 70%, transparent);
   transition:
     transform 0.35s var(--ease-out),
     box-shadow 0.35s var(--ease-out);
@@ -554,8 +555,8 @@
 @media (hover: hover) {
   .user-rating__link:hover .user-rating__poster {
     box-shadow:
-      0 0 0 1px rgba(255, 49, 85, 0.65),
-      0 30px 40px -20px rgba(0, 0, 0, 0.95);
+      0 0 0 1px color-mix(in srgb, var(--c-red-fill) 65%, transparent),
+      0 30px 40px -20px color-mix(in srgb, var(--c-shadow) 95%, transparent);
     transform: translateY(-4px);
   }
 

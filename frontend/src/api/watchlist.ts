@@ -3,7 +3,7 @@
   theirs in the browser instead; see context/WatchlistProvider.tsx.
 */
 import type { Movie } from '../types/movie';
-import { apiRequest } from './client';
+import { apiDelete, apiRequest } from './client';
 import { toMovie, type MovieDto } from './movies';
 
 /** Saved films, most recently added first. */
@@ -17,6 +17,7 @@ export function addToWatchlist(movieId: number): Promise<void> {
   return apiRequest<void>(`/me/watchlist/${movieId}`, { method: 'PUT' });
 }
 
-export function removeFromWatchlist(movieId: number): Promise<void> {
-  return apiRequest<void>(`/me/watchlist/${movieId}`, { method: 'DELETE' });
+/** Returns the id that can put it back, or null if it wasn't on the list. */
+export function removeFromWatchlist(movieId: number): Promise<string | null> {
+  return apiDelete(`/me/watchlist/${movieId}`);
 }

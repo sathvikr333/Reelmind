@@ -1,23 +1,21 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { SessionUser } from '../api/auth';
-import { getProfile, ProfileError, updateProfile } from '../api/users';
+import { ApiError } from '../api/client';
+import { getProfile, updateProfile } from '../api/users';
 import { AvatarEditor } from '../components/AvatarEditor/AvatarEditor';
 import { ErrorState } from '../components/ErrorState/ErrorState';
-import { WakingNotice } from '../components/ErrorState/WakingNotice';
+import { Field, FormMessage } from '../components/Field/Field';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader/PageHeader';
+import { Box, Line, Loading } from '../components/Skeleton/Skeleton';
 import { useAuth } from '../context/authContext';
 import { useAsync } from '../hooks/useAsync';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useFormErrors } from '../hooks/useFormErrors';
+import { atField, explainError, waitText, type FieldMap } from '../utils/explainError';
+import { atMost, BIO_MAX, DISPLAY_NAME_MAX, username as usernameRule, USERNAME_RULE } from '../utils/rules';
 import './ProfilePage.css';
-
-// Same limits as backend/app/models.py (DISPLAY_NAME_MAX, BIO_MAX).
-const DISPLAY_NAME_MAX = 50;
-const BIO_MAX = 300;
-// Same rule as Username in backend/app/schemas.py.
-const USERNAME_MAX = 30;
-const USERNAME = /^[A-Za-z0-9_]{3,30}$/;
 
 /*
   Your public profile: photo, username, display name and bio, saved on the server and
@@ -31,7 +29,9 @@ export function ProfilePage() {
     return (
       <section className="page profile">
         <PageHeader eyebrow="Profile" title="Your details" />
-        {!checking && !reconnecting && (
+        {checking || reconnecting ? (
+          <ProfileSkeleton />
+        ) : (
           <div className="profile__guest">
             <p>You’re browsing as a guest. Sign in to set up your profile.</p>
             <div>
@@ -59,7 +59,7 @@ function ProfileLoader({ user }: { user: SessionUser }) {
       <section className="page profile" aria-busy={profile.status === 'loading'}>
         <PageHeader eyebrow="Profile" title="Your details" />
         {profile.status === 'loading' ? (
-          <WakingNotice />
+          <ProfileSkeleton />
         ) : (
           // An empty form here could look like your profile was wiped.
           <ErrorState message="Couldn’t load your profile from the server." onRetry={profile.reload} />
@@ -73,10 +73,91 @@ function ProfileLoader({ user }: { user: SessionUser }) {
   );
 }
 
+/* The form's panels, about as high as they will be. */
+function ProfileSkeleton() {
+  const field = (label: number, height: number, longHint = false) => (
+    <div className="field">
+      <span>
+        <Line width={label} />
+      </span>
+      <Box width="100%" height={height} />
+      <small>
+        <Line width="70%" />
+        {longHint && <Line phone />}
+        {longHint && <Line phone width="60%" />}
+      </small>
+    </div>
+  );
+  return (
+    <Loading what="your profile">
+      <div className="profile__form">
+        <div className="card-panel profile__identity">
+          <div className="skeleton-fill">
+            <div className="profile__name">
+              <Line width={160} />
+            </div>
+            <Line width={240} />
+          </div>
+        </div>
+        <div className="card-panel avatar-editor">
+          <Box width={96} height={96} round />
+          <div className="avatar-editor__main">
+            <div className="avatar-editor__title">
+              <Line width={130} />
+            </div>
+            <div className="avatar-editor__hint">
+              <Line width="80%" />
+            </div>
+            <div className="avatar-editor__actions">
+              <Box width={140} height={48} />
+            </div>
+          </div>
+        </div>
+        <div className="card-panel">
+          <div className="field">
+            <Line width={120} />
+          </div>
+          {field(80, 50, true)}
+          {field(100, 50, true)}
+          {field(40, 100)}
+          <div className="profile__actions">
+            <Box width={150} height={48} />
+            <Box width={110} height={48} />
+          </div>
+        </div>
+        <div className="card-panel">
+          <div className="profile__hint">
+            <Line width="80%" />
+            <Line phone width="60%" />
+          </div>
+          <Box width={140} height={48} />
+        </div>
+      </div>
+    </Loading>
+  );
+}
+
 interface PublicFields {
   username: string;
   displayName: string;
   bio: string;
+}
+
+const SERVER_FIELDS: FieldMap<keyof PublicFields> = {
+  username: { field: 'username', text: USERNAME_RULE },
+  display_name: { field: 'displayName', text: `Use at most ${DISPLAY_NAME_MAX} characters.` },
+  bio: { field: 'bio', text: `Use at most ${BIO_MAX} characters.` },
+};
+
+function explain(error: unknown) {
+  if (error instanceof ApiError && error.status === 409) {
+    return atField<keyof PublicFields>('username', 'That username is taken. Try another one.');
+  }
+  if (error instanceof ApiError && error.status === 429) {
+    // Only a new username is limited; the rest can still be saved without it.
+    return atField<keyof PublicFields>('username', `Too many username changes or tries. ${waitText(error.retryAfter)}`);
+  }
+  return explainError(error, SERVER_FIELDS);
 }
 
 function ProfileForm({ user, initial }: { user: SessionUser; initial: PublicFields }) {
@@ -84,8 +165,6 @@ function ProfileForm({ user, initial }: { user: SessionUser; initial: PublicFiel
   const [draft, setDraft] = useState<PublicFields>(initial);
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
-  const [error, setError] = useState<ProfileError | null>(null);
-  const usernameInput = useRef<HTMLInputElement>(null);
   const { updateUser } = useAuth();
 
   const dirty =
@@ -93,29 +172,32 @@ function ProfileForm({ user, initial }: { user: SessionUser; initial: PublicFiel
     draft.displayName.trim() !== saved.displayName ||
     draft.bio.trim() !== saved.bio;
 
-  function update<K extends keyof PublicFields>(key: K, value: string) {
-    setDraft((d) => ({ ...d, [key]: value }));
-    setJustSaved(false);
-    if (key === 'username' && error?.field === 'username') setError(null);
-  }
+  const errors = useFormErrors<keyof PublicFields>({
+    // A name from before today's rule stays valid until it is changed.
+    username: draft.username.trim() === saved.username ? '' : usernameRule(draft.username),
+    displayName: atMost(draft.displayName, DISPLAY_NAME_MAX),
+    bio: atMost(draft.bio, BIO_MAX),
+  });
 
-  function fail(problem: ProfileError) {
-    setError(problem);
-    if (problem.field === 'username') usernameInput.current?.focus();
-  }
+  /** What every field needs to show its value and its mistake. */
+  const field = (key: keyof PublicFields) => ({
+    value: draft[key],
+    onChange: (value: string) => {
+      setDraft((d) => ({ ...d, [key]: value }));
+      setJustSaved(false);
+      errors.changed(key);
+    },
+    onLeave: () => errors.leave(key, draft[key]),
+    error: errors.errorOf(key),
+  });
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (saving || !dirty) return;
+    if (saving || !dirty || !errors.check()) return;
     const sent = draft;
     const next = { username: draft.username.trim(), displayName: draft.displayName.trim(), bio: draft.bio.trim() };
-    if (next.username !== saved.username && !USERNAME.test(next.username)) {
-      fail(new ProfileError('Use 3 to 30 letters, digits or underscores.', 'username'));
-      return;
-    }
     setSaving(true);
     setJustSaved(false);
-    setError(null);
     try {
       // Only the fields that changed are sent (PATCH semantics).
       const me = await updateProfile({
@@ -135,7 +217,7 @@ function ProfileForm({ user, initial }: { user: SessionUser; initial: PublicFiel
       }));
       setJustSaved(true);
     } catch (problem) {
-      fail(problem instanceof ProfileError ? problem : new ProfileError('Could not save. Please try again.'));
+      errors.fail(problem, explain(problem));
     } finally {
       setSaving(false);
     }
@@ -158,67 +240,41 @@ function ProfileForm({ user, initial }: { user: SessionUser; initial: PublicFiel
         {/* Outside the form below: its dialog buttons must not submit it. */}
         <AvatarEditor />
 
-        <form onSubmit={handleSubmit} noValidate>
+        <form ref={errors.form} onSubmit={handleSubmit} noValidate>
           <fieldset className="card-panel">
             <legend>Public profile</legend>
 
-            <div className="field">
-              <span>
-                <label htmlFor="username">Username</label>
-              </span>
-              <input
-                ref={usernameInput}
-                id="username"
-                value={draft.username}
-                maxLength={USERNAME_MAX}
-                onChange={(e) => update('username', e.target.value)}
-                autoComplete="username"
-                autoCapitalize="none"
-                spellCheck={false}
-                aria-invalid={error?.field === 'username' || undefined}
-                aria-describedby={error?.field === 'username' ? 'username-hint profile-error' : 'username-hint'}
-              />
-              <small id="username-hint">
-                Your profile’s address: /u/{draft.username.trim() || user.name}. Old links to your profile stop working
-                when you change it.
-              </small>
-            </div>
-
-            <div className="field">
-              <span>
-                <label htmlFor="display-name">Display name</label>
-              </span>
-              <input
-                id="display-name"
-                value={draft.displayName}
-                maxLength={DISPLAY_NAME_MAX}
-                onChange={(e) => update('displayName', e.target.value)}
-                placeholder={user.name}
-                autoComplete="name"
-                aria-describedby="display-name-hint"
-              />
-              <small id="display-name-hint">
-                Shown instead of your username on your profile. Leave empty to use @{user.name}.
-              </small>
-            </div>
-
-            <div className="field">
-              <span>
-                <label htmlFor="bio">Bio</label>
-              </span>
-              <textarea
-                id="bio"
-                rows={3}
-                maxLength={BIO_MAX}
-                value={draft.bio}
-                onChange={(e) => update('bio', e.target.value)}
-                placeholder="One line about your taste in film"
-                aria-describedby="bio-count"
-              />
-              <small id="bio-count">
-                {draft.bio.length}/{BIO_MAX}
-              </small>
-            </div>
+            <Field
+              id="username"
+              label="Username"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              hint={
+                <>
+                  Your profile’s address: /u/{draft.username.trim() || user.name}. Old links to your profile stop working
+                  when you change it.
+                </>
+              }
+              {...field('username')}
+            />
+            <Field
+              id="display-name"
+              label="Display name"
+              autoComplete="name"
+              placeholder={user.name}
+              max={DISPLAY_NAME_MAX}
+              hint={<>Shown instead of your username on your profile. Leave empty to use @{user.name}.</>}
+              {...field('displayName')}
+            />
+            <Field
+              id="bio"
+              label="Bio"
+              rows={3}
+              placeholder="One line about your taste in film"
+              max={BIO_MAX}
+              {...field('bio')}
+            />
 
             <div className="profile__actions">
               <button type="submit" className="btn btn--primary" aria-disabled={!dirty || saving || undefined}>
@@ -231,7 +287,7 @@ function ProfileForm({ user, initial }: { user: SessionUser; initial: PublicFiel
                 onClick={() => {
                   if (!dirty || saving) return;
                   setDraft(saved);
-                  setError(null);
+                  errors.reset();
                 }}
               >
                 Discard
@@ -244,11 +300,9 @@ function ProfileForm({ user, initial }: { user: SessionUser; initial: PublicFiel
                 )}
               </span>
             </div>
-            {error && (
-              <p id="profile-error" className="profile__error" role="alert">
-                {error.message}
-              </p>
-            )}
+            <div className="profile__problem">
+              <FormMessage message={errors.message} reference={errors.reference} />
+            </div>
           </fieldset>
         </form>
 

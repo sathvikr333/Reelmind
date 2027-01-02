@@ -1,15 +1,17 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { getRatingHistogram, getReviews, MAX_REVIEW_LENGTH, ReviewError } from '../../api/reviews';
+import { useFeatures } from '../../context/featuresContext';
 import type { FilmActivity } from '../../hooks/useFilmActivity';
 import { useAsync } from '../../hooks/useAsync';
 import type { Review } from '../../types/review';
 import { formatRating } from '../../utils/format';
+import { atMost, lengthOf } from '../../utils/rules';
 import { Avatar } from '../Avatar/Avatar';
 import { ErrorState } from '../ErrorState/ErrorState';
-import { WakingNotice } from '../ErrorState/WakingNotice';
-import { Icon } from '../Icon';
+import { FieldError } from '../Field/Field';
+import { Box, Line, Loading, Paragraph } from '../Skeleton/Skeleton';
 import { SpoilerText } from '../SpoilerText/SpoilerText';
 import { StarRating } from '../StarRating/StarRating';
 import './Reviews.css';
@@ -29,7 +31,11 @@ interface ReviewsProps {
 */
 export function Reviews({ movieId, movieTitle, activity }: ReviewsProps) {
   const { stats, mine } = activity;
+  const { features } = useFeatures();
   const histogram = useAsync(() => getRatingHistogram(movieId), [movieId, stats.ratingCount, stats.ratingAvg]);
+  // Your own rating asks for new numbers: the old bars stay until they arrive.
+  const [bars, setBars] = useState<number[] | null>(null);
+  if (histogram.status === 'success' && histogram.data !== bars) setBars(histogram.data);
 
   return (
     <section id="reviews" className="reviews-block" aria-labelledby="reviews-title" tabIndex={-1}>
@@ -50,7 +56,9 @@ export function Reviews({ movieId, movieTitle, activity }: ReviewsProps) {
         </p>
       </header>
 
-      {stats.ratingCount > 0 && histogram.status === 'success' && <Histogram counts={histogram.data} />}
+      {stats.ratingCount > 0 && bars && <Histogram counts={bars} />}
+      {/* The first time there is nothing to show yet: keep its place. */}
+      {stats.ratingCount > 0 && !bars && histogram.status === 'loading' && <div className="histogram" aria-hidden="true" />}
       {stats.ratingCount > 0 && histogram.status === 'error' && (
         <ErrorState message="Could not load the score spread." onRetry={histogram.reload} />
       )}
@@ -77,14 +85,18 @@ export function Reviews({ movieId, movieTitle, activity }: ReviewsProps) {
               <span>to rate, like and review {movieTitle}.</span>
             </p>
           )}
-          {activity.error && <em role="alert">{activity.error}</em>}
           {activity.mineError && (
             <ErrorState message="Couldn’t load your rating and review." onRetry={activity.retryMine} />
           )}
         </div>
 
         {/* key: a fresh form for another film or another person. */}
-        {activity.signedIn && mine && <ReviewForm key={`${movieId}:${activity.username}`} activity={activity} />}
+        {activity.signedIn && mine && features.reviews && (
+          <ReviewForm key={`${movieId}:${activity.username}`} activity={activity} />
+        )}
+        {!features.reviews && (
+          <p className="reviews-block__note">Writing reviews is switched off at the moment. You can still read them.</p>
+        )}
       </div>
 
       {/* key: another viewer starts from their own list, never the previous one's. */}
@@ -110,7 +122,7 @@ function Histogram({ counts }: { counts: number[] }) {
   );
 }
 
-type Status = 'idle' | 'submitting' | 'success';
+type Status = 'idle' | 'submitting' | 'deleting';
 
 function ReviewForm({ activity }: { activity: FilmActivity }) {
   const existing = activity.mine?.review ?? null;
@@ -119,43 +131,53 @@ function ReviewForm({ activity }: { activity: FilmActivity }) {
   const [status, setStatus] = useState<Status>('idle');
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (status !== 'success') return;
-    const timer = setTimeout(() => setStatus('idle'), 4500);
-    return () => clearTimeout(timer);
-  }, [status]);
+  // A deleted review that Undo brought back: show it again, unless you have
+  // started writing a new one. (After posting, the box already has the text.)
+  const [shownId, setShownId] = useState(existing?.id);
+  if (existing?.id !== shownId) {
+    setShownId(existing?.id);
+    if (existing && !body.trim()) {
+      setBody(existing.body);
+      setHasSpoilers(existing.hasSpoilers);
+    }
+  }
 
   const trimmed = body.trim();
   const unchanged = existing !== null && trimmed === existing.body && hasSpoilers === existing.hasSpoilers;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!trimmed) {
-      setError('Write something first.');
+    if (status !== 'idle') return;
+    const wrong = trimmed ? atMost(trimmed, MAX_REVIEW_LENGTH) : 'Write something first.';
+    if (wrong) {
+      setError(wrong);
+      document.getElementById('review-body')?.focus();
       return;
     }
     setError('');
     setStatus('submitting');
     try {
       await activity.saveReview(trimmed, hasSpoilers);
-      setStatus('success');
     } catch (err) {
       setError(err instanceof ReviewError ? err.message : 'Something went wrong. Please try again.');
-      setStatus('idle');
     }
+    setStatus('idle');
   }
 
-  async function handleDelete() {
-    if (!window.confirm('Delete your review? This can’t be undone.')) return;
+  async function handleDelete(event: MouseEvent<HTMLButtonElement>) {
+    if (status !== 'idle') return;
     setError('');
-    try {
-      await activity.removeReview();
+    setStatus('deleting');
+    const button = event.currentTarget;
+    // No "are you sure?": the message that follows has an Undo.
+    if (await activity.removeReview()) {
       setBody('');
       setHasSpoilers(false);
-      setStatus('idle');
-    } catch (err) {
-      setError(err instanceof ReviewError ? err.message : 'Could not delete it. Please try again.');
+      // The button is gone: keep the keyboard here, unless you moved on.
+      const at = document.activeElement;
+      if (at === button || at === document.body) document.getElementById('reviews')?.focus({ preventScroll: true });
     }
+    setStatus('idle');
   }
 
   return (
@@ -166,13 +188,16 @@ function ReviewForm({ activity }: { activity: FilmActivity }) {
           id="review-body"
           rows={4}
           value={body}
-          maxLength={MAX_REVIEW_LENGTH}
-          onChange={(event) => setBody(event.target.value)}
+          onChange={(event) => {
+            setBody(event.target.value);
+            setError('');
+          }}
           placeholder="What stayed with you? Keep it spoiler-light."
           aria-invalid={error ? true : undefined}
+          aria-describedby="review-count review-error"
         />
-        <small>
-          {body.length.toLocaleString('en')}/{MAX_REVIEW_LENGTH.toLocaleString('en')}
+        <small id="review-count">
+          {lengthOf(body).toLocaleString('en')}/{MAX_REVIEW_LENGTH.toLocaleString('en')}
         </small>
       </label>
 
@@ -181,14 +206,10 @@ function ReviewForm({ activity }: { activity: FilmActivity }) {
         <span>Contains spoilers</span>
       </label>
 
-      {error && (
-        <p className="review-form__error" role="alert">
-          {error}
-        </p>
-      )}
+      <FieldError id="review-error">{error}</FieldError>
 
       <div className="review-form__actions">
-        <button type="submit" className="btn btn--primary" disabled={status === 'submitting' || unchanged}>
+        <button type="submit" className="btn btn--primary" disabled={status !== 'idle' || unchanged}>
           {status === 'submitting' ? (
             <>
               <span className="spinner" aria-hidden="true" /> Saving…
@@ -200,23 +221,15 @@ function ReviewForm({ activity }: { activity: FilmActivity }) {
           )}
         </button>
         {existing && (
-          <button type="button" className="btn btn--link" onClick={handleDelete}>
-            Delete my review
+          <button
+            type="button"
+            className="btn btn--link"
+            aria-disabled={status !== 'idle' || undefined}
+            onClick={handleDelete}
+          >
+            {status === 'deleting' ? 'Deleting…' : 'Delete my review'}
           </button>
         )}
-        <AnimatePresence>
-          {status === 'success' && (
-            <motion.p
-              className="review-form__success"
-              role="status"
-              initial={{ opacity: 0, x: -8 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0 }}
-            >
-              <Icon name="check" /> Saved
-            </motion.p>
-          )}
-        </AnimatePresence>
       </div>
     </form>
   );
@@ -235,10 +248,24 @@ function ReviewList({ movieId, activity }: { movieId: number; activity: FilmActi
 
   if (first.status === 'loading') {
     return (
-      <>
-        <p className="reviews-block__note">Loading reviews…</p>
-        <WakingNotice />
-      </>
+      <Loading what="reviews">
+        <div className="review-list">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="review">
+              <Box width={44} height={44} round />
+              <div className="review__main skeleton-fill">
+                <div className="review__who">
+                  <Line width="45%" />
+                </div>
+                <Line width={170} />
+                <div className="review__body">
+                  <Paragraph />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Loading>
     );
   }
   if (first.status === 'error') return <ErrorState message="Could not load reviews." onRetry={first.reload} />;

@@ -9,6 +9,7 @@ affect each other.
 import os
 import re
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,13 +20,14 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import DBAPIError
 
-from app import catalog_fill, people_info, ratelimit, watch_providers
+from app import catalog_fill, jobs, mailer, metrics, people_info, ratelimit, rls, throttle, watch_links, watch_providers
 from app.config import settings
-from app.database import get_db
+from app.database import SessionLocal, get_db
 from app.main import app
 from app.tmdb import get_tmdb
+from app.wikidata import get_wikidata
 
 # REELMIND_TEST_DB lets several test runs work side by side, each with its own
 # database (the suite rebuilds its schema at the start, so sharing one breaks).
@@ -68,7 +70,9 @@ def db(engine):
     transaction = connection.begin()
     # create_savepoint: if code under test calls commit(), it only commits a
     # savepoint INSIDE our transaction, so the rollback still undoes it.
-    session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    # Made by the app's own SessionLocal, so it has the same settings: with
+    # another autoflush, tests passed for a route that failed when live.
+    session = SessionLocal(bind=connection, join_transaction_mode="create_savepoint")
     yield session
     session.close()
     transaction.rollback()
@@ -80,6 +84,17 @@ def frozen_clock(monkeypatch):
     """Fixed windows: without this a test could straddle two of them."""
     now = time.time()
     monkeypatch.setattr(ratelimit, "time", SimpleNamespace(time=lambda: now))
+
+
+@pytest.fixture(autouse=True)
+def no_leftovers(monkeypatch):
+    """Counters in memory start at zero, and the whole suite may be faster
+    than one visitor is allowed to be."""
+    monkeypatch.setattr(settings, "requests_per_minute", 0)
+    monkeypatch.setattr(settings, "redis_url", None)  # whatever .env says
+    throttle.reset()
+    metrics.reset()
+    mailer.breaker.reset()
 
 
 class FakeTMDB:
@@ -150,16 +165,49 @@ def tmdb():
 
 
 @pytest.fixture
-def client(db, tmdb):
+def wikidata():
+    """Default: no Wikidata. Its tests override this with a fake."""
+    return None
+
+
+@pytest.fixture
+def client(db, tmdb, wikidata, monkeypatch):
     """An HTTP client for the app, whose routes use the test session and the
     test's TMDB (None or a fake): tests never call the real TMDB.
 
     dependency_overrides swaps a dependency for every route: this is why
     routes ask for the session and TMDB client with Depends()."""
-    app.dependency_overrides[get_db] = lambda: db
+
+    def request_session():
+        """The test's own session, with the rights a real request has: the whole
+        suite also tests the row-level security rules."""
+        rls.act_as(db)
+        try:
+            yield db
+        finally:
+            # A real request's transaction is over now, and the role with it.
+            # Here one transaction goes on for the whole test: change back.
+            db.info.pop(rls._KEY, None)
+            try:
+                db.execute(rls._ENTER, {"role": "none", "user_id": ""})
+            except DBAPIError:  # the request ended in a database error
+                db.rollback()
+                db.execute(rls._ENTER, {"role": "none", "user_id": ""})
+
+    app.dependency_overrides[get_db] = request_session
     app.dependency_overrides[get_tmdb] = lambda: tmdb
+    app.dependency_overrides[get_wikidata] = lambda: wikidata
+
+    # There is no worker in tests: jobs run right after the response, on the
+    # test's own session.
+    def run_jobs():
+        rls.leave(db)  # the worker isn't a visitor
+        jobs.run_due(lambda: nullcontext(db))
+
+    monkeypatch.setattr(jobs, "kick", run_jobs)
     catalog_fill.reset()  # each test starts uncached
     watch_providers.reset()
+    watch_links.reset()
     people_info.reset()
     yield TestClient(app)
     app.dependency_overrides.clear()

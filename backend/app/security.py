@@ -118,6 +118,33 @@ def decode_access_token(token: str) -> tuple[int, int] | None:
         return None
 
 
+# The half-way pass of a two-factor sign-in: the password was right, the code is
+# still to come. Its own type, so it can never be used as an access token.
+TICKET_MINUTES = 5
+
+
+def create_two_factor_ticket(user_id: int, version: int) -> str:
+    now = datetime.now(UTC)
+    claims = {
+        "sub": str(user_id),
+        "iat": now,
+        "exp": now + timedelta(minutes=TICKET_MINUTES),
+        "type": "two_factor",
+        "ver": version,  # a password change in the meantime voids it
+    }
+    return jwt.encode(claims, settings.jwt_secret, algorithm=JWT_ALGORITHM)
+
+
+def decode_two_factor_ticket(ticket: str) -> tuple[int, int] | None:
+    try:
+        claims = jwt.decode(ticket, settings.jwt_secret, algorithms=[JWT_ALGORITHM], options={"require": ["exp"]})
+        if claims.get("type") != "two_factor":
+            return None
+        return int(claims["sub"]), int(claims["ver"])
+    except (jwt.PyJWTError, KeyError, ValueError, UnicodeError):
+        return None
+
+
 def new_token() -> tuple[str, str]:
     """(raw token for the cookie or email link, its hash for the database)."""
     raw = secrets.token_urlsafe(48)  # 384 random bits: unguessable

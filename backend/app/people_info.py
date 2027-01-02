@@ -213,6 +213,7 @@ def _cached_or_ask(db: Session, tmdb: TMDBClient | None, cache: TTLCache, key: i
         tmdb is not None
         and not catalog_fill.breaker.is_open
         and catalog_fill.within_budget(db, ip, everyone, per_ip=PER_IP)
+        and catalog_fill.breaker.allow()
     ):
         try:
             # The answer is wrapped: None from call() means "failed", while a

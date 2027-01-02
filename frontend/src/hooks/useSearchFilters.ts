@@ -13,7 +13,7 @@ function toNumber(value: string | null): number | null {
   READ the search filters from the URL:  /?q=nolan&genre=Sci-Fi&decade=2010&rating=8
 
   The URL is the single source of truth, so any component can call this and
-  see the same filters (the header asks for the text, the filter popover for
+  see the same filters (the header asks for the text, the filter panel for
   the chips, the home page "is a search active?"). Nothing is copied into
   state, so nothing can drift out of sync.
 */
@@ -82,5 +82,11 @@ export function useSearchActions() {
 
   const clearAll = useCallback(() => apply((next) => [...next.keys()].forEach((k) => next.delete(k))), [apply]);
 
-  return { setQuery, toggle, clearAll };
+  /** The chips only: what was typed stays. */
+  const clearFilters = useCallback(
+    () => apply((next) => ['genre', 'decade', 'rating'].forEach((k) => next.delete(k))),
+    [apply],
+  );
+
+  return { setQuery, toggle, clearFilters, clearAll };
 }

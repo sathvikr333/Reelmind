@@ -1,30 +1,26 @@
-import { lazy } from 'react';
 import { Navigate, BrowserRouter, Route, Routes } from 'react-router-dom';
+import { ToastProvider } from './components/Toast/ToastProvider';
 import { AuthProvider } from './context/AuthProvider';
 import { PreferencesProvider } from './context/PreferencesProvider';
 import { WatchlistProvider } from './context/WatchlistProvider';
 import { AppShell } from './components/AppShell/AppShell';
 import { HomePage } from './pages/HomePage';
-import { WatchlistPage } from './pages/WatchlistPage';
-import { MovieDetailsPage } from './pages/MovieDetailsPage';
+import {
+  AnalyticsPage,
+  ConnectionsPage,
+  GroupPage,
+  GroupsPage,
+  MovieDetailsPage,
+  PersonPage,
+  PrivacyPolicyPage,
+  ProfilePage,
+  ResetPasswordPage,
+  SettingsPage,
+  UserPage,
+  VerifyEmailPage,
+  WatchlistPage,
+} from './pages/lazyPages';
 import { NotFoundPage } from './pages/placeholders';
-
-// Downloaded when first opened, so the home page stays small.
-const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
-const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
-const UserPage = lazy(() => import('./pages/UserPage').then((m) => ({ default: m.UserPage })));
-const PersonPage = lazy(() => import('./pages/PersonPage').then((m) => ({ default: m.PersonPage })));
-const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
-const ConnectionsPage = lazy(() => import('./pages/ConnectionsPage').then((m) => ({ default: m.ConnectionsPage })));
-const GroupsPage = lazy(() => import('./pages/GroupsPage').then((m) => ({ default: m.GroupsPage })));
-const GroupPage = lazy(() => import('./pages/GroupPage').then((m) => ({ default: m.GroupPage })));
-const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })));
-const ResetPasswordPage = lazy(() =>
-  import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })),
-);
-const PrivacyPolicyPage = lazy(() =>
-  import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })),
-);
 
 /*
   Routing: each URL maps to a page component. AppShell is a "layout route":
@@ -34,6 +30,7 @@ const PrivacyPolicyPage = lazy(() =>
 */
 export default function App() {
   return (
+    <ToastProvider>
     <AuthProvider>
       <PreferencesProvider>
       <WatchlistProvider>
@@ -68,5 +65,6 @@ export default function App() {
       </WatchlistProvider>
       </PreferencesProvider>
     </AuthProvider>
+    </ToastProvider>
   );
 }

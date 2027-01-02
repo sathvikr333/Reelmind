@@ -2,23 +2,30 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { safeWatchLink } from '../../api/providers';
-import { MovieDetailsPage } from '../../pages/MovieDetailsPage';
-import { deferred, movieDto } from '../../test/fixtures';
-import { renderApp } from '../../test/render';
+import { describe, expect, it } from 'vitest';
+import { safePlatformUrl } from '../../api/providers';
+import { deferred } from '../../test/fixtures';
 import { API, server } from '../../test/server';
+import { useWatchOptions } from './useWatchOptions';
 import { WhereToWatch } from './WhereToWatch';
 
-const LINK = 'https://www.themoviedb.org/movie/27205-inception/watch?locale=IN';
-const platform = (id: number, name: string, logo_path: string | null = `/${id}.png`) => ({ id, name, logo_path });
-const netflix = platform(8, 'Netflix');
-const apple = platform(2, 'Apple TV');
+const TITLE = 'https://www.netflix.com/title/70131314';
+const SEARCH = 'https://tv.apple.com/in/search?term=Inception';
+const platform = (id: number, name: string, extra: object = {}) => ({
+  id,
+  name,
+  logo_path: `/${id}.png` as string | null,
+  url: null as string | null,
+  url_kind: null as string | null,
+  ...extra,
+});
+const netflix = platform(8, 'Netflix', { url: TITLE, url_kind: 'film' });
+const apple = platform(2, 'Apple TV', { url: SEARCH, url_kind: 'search' });
 const google = platform(3, 'Google Play');
 
 const dto = (extra: object = {}) => ({
   region: 'IN',
-  link: LINK,
+  link: 'https://www.themoviedb.org/movie/27205-inception/watch?locale=IN',
   stream: [netflix],
   free: [],
   ads: [],
@@ -43,12 +50,13 @@ function api(answer: (region: string) => object = () => ({})) {
 
 function Harness() {
   const [open, setOpen] = useState(false);
+  const watch = useWatchOptions(1);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}>
         Opener
       </button>
-      <WhereToWatch movieId={1} title="Inception" open={open} onClose={() => setOpen(false)} />
+      <WhereToWatch title="Inception" watch={watch} open={open} onClose={() => setOpen(false)} />
     </>
   );
 }
@@ -60,21 +68,24 @@ async function openSheet() {
   return { user, ...view };
 }
 
-const row = (name: RegExp) => screen.findByRole('button', { name });
+/** The "Prefer" toggle: every row has one, with or without a link. */
+const row = (name: string) => screen.findByRole('button', { name: `Prefer ${name}` });
+const names = (region: string) =>
+  [...section(region).querySelectorAll('.watch__name')].map((element) => element.textContent);
 const section = (name: string) => screen.getByRole('region', { name });
 const country = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Country' });
 
 describe('where to watch: the dialog', () => {
-  it('asks for nothing until it is opened', async () => {
+  it('opening and reopening it never asks for the same country twice', async () => {
     const asked = api();
-    const user = userEvent.setup();
-    render(<Harness />);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(asked).toEqual([]);
-    await user.click(screen.getByRole('button', { name: 'Opener' }));
-    await row(/netflix/i);
-    expect(asked).toEqual(['IN']);
+    const { user } = await openSheet();
+    await row('Netflix');
     expect(screen.getByRole('dialog', { name: 'Where to watch Inception' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Opener' }));
+    await row('Netflix');
+    expect(asked).toEqual(['IN']);
   });
 
   it('says it is loading, then how many platforms are listed', async () => {
@@ -88,14 +99,14 @@ describe('where to watch: the dialog', () => {
     await openSheet();
     expect(screen.getByRole('status')).toHaveTextContent('Loading watch options…');
     gate.resolve();
-    await row(/netflix/i);
+    await row('Netflix');
     expect(screen.getByRole('status')).toHaveTextContent('1 platform listed in India.');
   });
 
   it('groups by how you pay, in order, with rent and buy merged into one row', async () => {
     api(() => ({ free: [platform(4, 'Plex')], ads: [platform(5, 'Tubi')], rent: [apple, google], buy: [apple] }));
     await openSheet();
-    await row(/netflix/i);
+    await row('Netflix');
 
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
       'With a subscription',
@@ -103,57 +114,83 @@ describe('where to watch: the dialog', () => {
       'Rent or buy',
     ]);
     expect(section('With a subscription')).toHaveTextContent('Included if you already subscribe.');
-    expect(within(section('With a subscription')).getByRole('button')).toHaveTextContent('Stream');
+    expect(section('With a subscription')).toHaveTextContent('NetflixStream');
     expect(section('Free')).toHaveTextContent('No subscription needed. Some have ads.');
-    expect(within(section('Free')).getByRole('button', { name: /plex/i })).toHaveTextContent('Free');
-    expect(within(section('Free')).getByRole('button', { name: /tubi/i })).toHaveTextContent('Free with ads');
+    expect(section('Free')).toHaveTextContent('PlexFree');
+    expect(section('Free')).toHaveTextContent('TubiFree with ads');
     const paid = section('Rent or buy');
     expect(paid).toHaveTextContent('You pay for this film.');
-    expect(within(paid).getAllByRole('button')).toHaveLength(2);
-    const appleRow = within(paid).getByRole('button', { name: /apple tv/i });
+    expect(names('Rent or buy')).toEqual(['Apple TV', 'Google Play']);
+    const appleRow = within(paid).getByRole('link', { name: /apple tv/i });
     expect(within(appleRow).getByText('Rent')).toBeInTheDocument();
     expect(within(appleRow).getByText('Buy')).toBeInTheDocument();
-    expect(screen.getByText('Availability data from JustWatch.')).toBeInTheDocument();
+    expect(screen.getByText('Availability data from JustWatch, links from Wikidata.')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('5 platforms listed in India.');
   });
 
   it('leaves out empty sections', async () => {
     api();
     await openSheet();
-    await row(/netflix/i);
+    await row('Netflix');
     expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
   });
 
-  it('has one honest link to the TMDB page, in a new tab', async () => {
-    api();
+  it('links each row to the service itself, in a new tab, and never to TMDB', async () => {
+    api(() => ({ stream: [netflix, apple, google] }));
     await openSheet();
-    const link = await screen.findByRole('link', { name: 'Open watch page on TMDB (new tab)' });
-    expect(screen.getAllByRole('link')).toHaveLength(1);
-    expect(link).toHaveAttribute('href', LINK);
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(link).toHaveAccessibleDescription(
-      "We don't have direct links to each service. TMDB's page lists them and links on.",
-    );
+    const film = await screen.findByRole('link', { name: /^Netflix ?Stream ?Watch \(opens in a new tab\)$/ });
+    expect(film).toHaveAttribute('href', TITLE);
+    const search = screen.getByRole('link', { name: /^Apple TV ?Stream ?Search there \(opens in a new tab\)$/ });
+    expect(search).toHaveAttribute('href', SEARCH);
+    for (const link of [film, search]) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      // The toggle is beside the link, never inside it.
+      expect(within(link).queryByRole('button')).not.toBeInTheDocument();
+    }
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    expect(screen.getByText('No direct link')).toBeInTheDocument();
+    expect(screen.queryByText(/TMDB/)).not.toBeInTheDocument();
   });
 
-  it.each([null, 'javascript:alert(1)', 'https://themoviedb.org.evil.test/watch'])(
-    'shows no link for %s',
-    async (link) => {
-      api(() => ({ link }));
-      await openSheet();
-      await row(/netflix/i);
-      expect(screen.queryByRole('link')).not.toBeInTheDocument();
-      expect(
-        screen.getByText("No watch page link for India. Search for the film in the service's own app or site."),
-      ).toBeInTheDocument();
-    },
-  );
+  it('puts film pages before searches before rows without a link', async () => {
+    api(() => ({ stream: [google, apple, netflix] }));
+    await openSheet();
+    await row('Netflix');
+    expect(names('With a subscription')).toEqual(['Netflix', 'Apple TV', 'Google Play']);
+  });
+
+  it.each([
+    ['only film pages', [netflix], null],
+    ['a search', [netflix, apple], '“Search there” opens the service’s own search, because we don’t have the film’s exact page.'],
+    ['no link', [google], 'For “No direct link”, look for the film in that service’s app or site.'],
+    [
+      'both',
+      [apple, google],
+      '“Search there” opens the service’s own search. For “No direct link”, look for the film in that service’s app or site.',
+    ],
+  ])('the note for %s', async (_, stream, note) => {
+    api(() => ({ stream }));
+    const { baseElement } = await openSheet();
+    await screen.findByText(/links from Wikidata/);
+    expect(baseElement.querySelector('.watch__note')?.textContent ?? null).toBe(note);
+  });
+
+  it.each([
+    ['fields missing from an older API', { id: 8, name: 'Netflix', logo_path: null }],
+    ['an unsafe address', platform(8, 'Netflix', { url: 'javascript:alert(1)', url_kind: 'film' })],
+  ])('shows no link for %s', async (_, only) => {
+    api(() => ({ stream: [only] }));
+    await openSheet();
+    await row('Netflix');
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByText('No direct link')).toBeInTheDocument();
+  });
 
   it('closes on Escape and gives focus back to the opener', async () => {
     api();
     const { user } = await openSheet();
-    await row(/netflix/i);
+    await row('Netflix');
     expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -162,41 +199,32 @@ describe('where to watch: the dialog', () => {
 });
 
 describe('where to watch: preferred platform', () => {
-  it('pick names it in the action, unpick clears it', async () => {
+  it('is a toggle: on is remembered, off clears it', async () => {
     api(() => ({ rent: [apple] }));
     const { user } = await openSheet();
-    const apples = await row(/apple tv/i);
+    const apples = await row('Apple TV');
     expect(apples).toHaveAttribute('aria-pressed', 'false');
     await user.click(apples);
     expect(apples).toHaveAttribute('aria-pressed', 'true');
-    expect(apples).toHaveTextContent('Preferred');
-    expect(screen.getByRole('link', { name: 'Find Apple TV on TMDB (new tab)' })).toHaveAccessibleDescription(
-      "This opens TMDB's page for the film, not Apple TV itself. Choose Apple TV there.",
-    );
     expect(JSON.parse(localStorage.getItem('reelmind.watchPlatform')!)).toEqual({ id: 2, name: 'Apple TV' });
 
     await user.click(apples);
     expect(apples).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByRole('link', { name: 'Open watch page on TMDB (new tab)' })).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem('reelmind.watchPlatform')!)).toBeNull();
   });
 
   it('does not reorder on click, but puts it first the next time', async () => {
-    api(() => ({ stream: [netflix, google] }));
+    api(() => ({ stream: [netflix, apple, google] }));
     const { user } = await openSheet();
-    const names = () =>
-      within(section('With a subscription'))
-        .getAllByRole('button')
-        .map((b) => b.querySelector('.watch__name')?.textContent);
-    await user.click(await row(/google play/i));
-    expect(names()).toEqual(['Netflix', 'Google Play']);
+    await user.click(await row('Google Play'));
+    expect(names('With a subscription')).toEqual(['Netflix', 'Apple TV', 'Google Play']);
     expect(screen.getByRole('button', { name: /google play/i })).toHaveFocus();
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: 'Opener' }));
-    await row(/google play/i);
-    expect(names()).toEqual(['Google Play', 'Netflix']);
+    await row('Google Play');
+    expect(names('With a subscription')).toEqual(['Google Play', 'Netflix', 'Apple TV']);
     expect(screen.getByRole('button', { name: /google play/i })).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -204,9 +232,8 @@ describe('where to watch: preferred platform', () => {
     localStorage.setItem('reelmind.watchPlatform', JSON.stringify({ id: 99, name: 'Mubi' }));
     api();
     await openSheet();
-    await row(/netflix/i);
+    await row('Netflix');
     expect(screen.getByText("Mubi, your preferred platform, isn't listed for this film in India.")).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open watch page on TMDB (new tab)' })).toBeInTheDocument();
   });
 });
 
@@ -214,7 +241,7 @@ describe('where to watch: country', () => {
   it('changing it asks again, is remembered, and keeps the select', async () => {
     const asked = api((region) => (region === 'US' ? { stream: [apple] } : {}));
     const { user } = await openSheet();
-    await row(/netflix/i);
+    await row('Netflix');
     const select = country();
     expect([...select.options].map((o) => o.textContent)).toEqual(['India', 'United Kingdom', 'United States']);
 
@@ -222,9 +249,14 @@ describe('where to watch: country', () => {
     expect(country()).toBe(select);
     expect(select).toHaveFocus();
     expect(select.options).toHaveLength(3);
-    await row(/apple tv/i);
+    await row('Apple TV');
     expect(screen.queryByRole('button', { name: /netflix/i })).not.toBeInTheDocument();
     expect(asked).toEqual(['IN', 'US']);
+    await user.selectOptions(select, 'IN');
+    await row('Netflix');
+    expect(asked).toEqual(['IN', 'US']);
+    await user.selectOptions(select, 'US');
+    await row('Apple TV');
     expect(JSON.parse(localStorage.getItem('reelmind.watchCountry')!)).toBe('US');
   });
 
@@ -236,7 +268,7 @@ describe('where to watch: country', () => {
     localStorage.setItem('reelmind.watchPlatform', raw);
     const asked = api();
     await openSheet();
-    expect(await row(/netflix/i)).toHaveAttribute('aria-pressed', 'false');
+    expect(await row('Netflix')).toHaveAttribute('aria-pressed', 'false');
     expect(asked).toEqual(['IN']);
   });
 
@@ -248,7 +280,7 @@ describe('where to watch: country', () => {
     localStorage.setItem('reelmind.watchPlatform', storedPlatform);
     const asked = api();
     await openSheet();
-    expect(await row(/netflix/i)).toHaveAttribute('aria-pressed', 'false');
+    expect(await row('Netflix')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByText(/your preferred platform/)).not.toBeInTheDocument();
     expect(asked).toEqual(['IN']);
   });
@@ -256,24 +288,23 @@ describe('where to watch: country', () => {
   it('copes with a country code that has no name', async () => {
     api(() => ({ regions: ['IN', 'ZZZ'] }));
     await openSheet();
-    await row(/netflix/i);
+    await row('Netflix');
     expect([...country().options].map((o) => o.value)).toContain('ZZZ');
   });
 
   it('empty here but listed elsewhere', async () => {
-    api(() => ({ link: null, stream: [], regions: ['US'] }));
+    api(() => ({ stream: [], regions: ['US'] }));
     await openSheet();
     expect(
       await screen.findByText(
         "Not listed in India. It's listed in other countries; pick one above to see. That doesn't mean you can watch it from here.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/No watch page link/)).not.toBeInTheDocument();
     expect(country()).toHaveValue('IN');
   });
 
   it('empty everywhere', async () => {
-    api(() => ({ link: null, stream: [], regions: [] }));
+    api(() => ({ stream: [], regions: [] }));
     await openSheet();
     expect(await screen.findByText('No watch listings for this film yet.')).toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
@@ -294,19 +325,20 @@ describe('where to watch: failures', () => {
     api();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(country()).toHaveFocus();
-    await row(/netflix/i);
+    await row('Netflix');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(country()).toHaveFocus();
   });
 
   it('shows the first letter for a missing or broken logo', async () => {
-    api(() => ({ stream: [netflix, platform(9, 'Zee5', null)] }));
+    api(() => ({ stream: [netflix, platform(9, 'Zee5', { logo_path: null })] }));
     await openSheet();
-    const zee = await row(/zee5/i);
+    const card = async (name: string) => (await row(name)).parentElement!;
+    const zee = await card('Zee5');
     expect(zee.querySelector('img')).toBeNull();
     expect(zee.querySelector('.watch__logo')).toHaveTextContent('Z');
 
-    const net = screen.getByRole('button', { name: /netflix/i });
+    const net = await card('Netflix');
     const image = net.querySelector('img')!;
     expect(image).toHaveAttribute('src', 'https://image.tmdb.org/t/p/w92/8.png');
     expect(image).toHaveAttribute('alt', '');
@@ -316,45 +348,42 @@ describe('where to watch: failures', () => {
   });
 });
 
-describe('the link check', () => {
+describe('the address check', () => {
   it.each([
-    [LINK, LINK],
-    ['https://themoviedb.org/movie/1/watch', 'https://themoviedb.org/movie/1/watch'],
-    ['http://www.themoviedb.org/movie/1/watch', null],
-    ['https://evil.test/?https://www.themoviedb.org', null],
-    ['https://www.themoviedb.org@evil.test/', null],
-    ['/movie/1/watch', null],
-    [null, null],
-    [42, null],
-  ])('%s', (input, expected) => {
-    expect(safeWatchLink(input)).toBe(expected);
+    TITLE,
+    SEARCH,
+    'https://www.primevideo.com/detail/x',
+    'https://www.amazon.com/gp/video/detail/x',
+    'https://www.hotstar.com/in/movies/x',
+    'https://mubi.com/films/x',
+    'https://www.youtube.com/results?search_query=x',
+    'https://play.google.com/store/search?q=x&c=movies',
+    'https://www.hoichoi.tv/movies/x',
+  ])('keeps %s', (url) => {
+    expect(safePlatformUrl(url, 'film')).toEqual({ url, urlKind: 'film' });
   });
-});
 
-describe('the film page', () => {
-  it('puts "Watch movie" first and opens the dialog without asking before', async () => {
-    const asked = api();
-    const scroll = vi.spyOn(window, 'scrollTo');
-    server.use(
-      http.get(`${API}/movies/1`, () => HttpResponse.json(movieDto(1, { trailer_key: 'abc' }))),
-      http.get(`${API}/movies/1/similar`, () => HttpResponse.json([])),
-      http.get(`${API}/movies/1/ratings`, () => HttpResponse.json({ counts: Array(10).fill(0) })),
-      http.get(`${API}/movies/1/reviews`, () => HttpResponse.json({ items: [], next_cursor: null, total: 0 })),
-    );
-    const user = userEvent.setup();
-    renderApp(<MovieDetailsPage />, { at: '/movie/1', path: '/movie/:id' });
+  it.each([
+    ['javascript:alert(1)'],
+    ['data:text/html,x'],
+    ['http://www.netflix.com/title/1'],
+    ['https://www.netflix.com.evil.test/title/1'],
+    ['https://evil.test/?https://www.netflix.com'],
+    ['https://www.netflix.com@evil.test/'],
+    ['https://user@www.netflix.com/title/1'],
+    ['https://user:pass@www.netflix.com/title/1'],
+    ['https://www.netflix.com:8443/title/1'],
+    ['https://www.themoviedb.org/movie/1/watch'],
+    ['/title/1'],
+    [''],
+    [null],
+    [undefined],
+    [42],
+  ])('drops %s', (url) => {
+    expect(safePlatformUrl(url, 'film')).toEqual({ url: null, urlKind: null });
+  });
 
-    const watch = await screen.findByRole('button', { name: 'Watch movie' });
-    expect(watch).toHaveClass('btn--primary');
-    expect(watch).toHaveAttribute('aria-haspopup', 'dialog');
-    expect(watch.parentElement!.firstElementChild).toBe(watch);
-    expect(screen.getByRole('button', { name: 'Watch trailer' })).toHaveClass('btn--ghost');
-    expect(asked).toEqual([]);
-
-    await user.click(watch);
-    expect(await screen.findByRole('dialog', { name: 'Where to watch Film 1' })).toBeInTheDocument();
-    await row(/netflix/i);
-    expect(asked).toEqual(['IN']);
-    scroll.mockRestore();
+  it.each([null, undefined, 'app'])('drops a good address of unknown kind %s', (kind) => {
+    expect(safePlatformUrl(TITLE, kind)).toEqual({ url: null, urlKind: null });
   });
 });

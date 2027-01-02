@@ -19,6 +19,7 @@ from typing import Literal
 from sqlalchemy import ColumnElement, and_, false, literal, or_, select, true, union_all
 from sqlalchemy.orm import Session, aliased
 
+from app import rls
 from app.models import Block, Connection, User
 
 Section = Literal["profile", "watchlist", "watched", "ratings", "reviews", "connections"]
@@ -74,7 +75,9 @@ def can_see(db: Session, viewer: User | None, owner: User, *sections: Section) -
     """{section: may the viewer see it?} for one person, in one query."""
     viewer_id = viewer.id if viewer else None
     row = db.execute(select(*(visible(viewer_id, s) for s in sections)).where(User.id == owner.id)).one()
-    return dict(zip(sections, row, strict=True))
+    answers = dict(zip(sections, row, strict=True))
+    rls.opened(db, owner.id, [s for s in sections if answers[s] and s in ("watchlist", "watched", "reviews")])
+    return answers
 
 
 def share_a_connection(a: int, b: int) -> ColumnElement[bool]:

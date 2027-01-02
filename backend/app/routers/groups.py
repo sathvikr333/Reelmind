@@ -13,7 +13,7 @@ from sqlalchemy import and_, case, delete, exists, func, or_, select, true, tupl
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, aliased
 
-from app import pagination, ratelimit
+from app import flags, idempotency, pagination, ratelimit, rls
 from app.database import get_db
 from app.deps import get_current_user
 from app.errors import ApiError
@@ -58,7 +58,7 @@ from app.schemas import (
     VoteIn,
 )
 
-router = APIRouter(tags=["groups"])
+router = APIRouter(tags=["groups"], dependencies=[Depends(flags.require("groups"))])
 
 CREATE = ratelimit.Limit("group_create:user", 10, 24 * 60 * 60)
 INVITE = ratelimit.Limit("group_invite:user", 100, 24 * 60 * 60)
@@ -144,22 +144,38 @@ def discover_groups(
     )
 
 
-@router.post("/groups", response_model=GroupOut, status_code=status.HTTP_201_CREATED)
-def create_group(body: GroupIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+@router.post(
+    "/groups",
+    response_model=GroupOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rls.trusted)],
+)
+def create_group(
+    body: GroupIn,
+    key: idempotency.Key = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     ratelimit.enforce(db, CREATE, user.id)
     if body.cover_movie_id is not None:
         require_movie(db, body.cover_movie_id)
-    group = Group(
-        name=body.name,
-        description=body.description or None,
-        visibility=body.visibility,
-        cover_movie_id=body.cover_movie_id,
-    )
-    db.add(group)
-    db.flush()
-    add_member(db, group, user, "owner")
+
+    def create() -> int:
+        group = Group(
+            name=body.name,
+            description=body.description or None,
+            visibility=body.visibility,
+            cover_movie_id=body.cover_movie_id,
+        )
+        db.add(group)
+        db.flush()
+        add_member(db, group, user, "owner")
+        db.flush()
+        return group.id
+
+    group_id = idempotency.once(db, user.id, key, "group", body, create)
     db.commit()
-    return one_card(db, group.id, user)
+    return one_card(db, group_id, user)
 
 
 @router.get("/groups/{group_id}", response_model=GroupOut)
@@ -227,9 +243,13 @@ def join_group(group_id: int, user: User = Depends(get_current_user), db: Sessio
         if ratelimit.hit(db, JOIN, str(user.id)) > JOIN.max_hits:
             db.commit()
             raise ratelimit.too_many(JOIN)
+        # In this order, and while the invitation still exists: it allows ending
+        # the ban, and somebody banned can't be added (row-level security).
         if ban:
             db.delete(ban)
+            db.flush()
         add_member(db, group, user)
+        db.flush()
     db.execute(
         delete(GroupInvitation).where(GroupInvitation.group_id == group_id, GroupInvitation.invitee_id == user.id)
     )
@@ -311,7 +331,7 @@ def change_role(
     return MemberOut(person=PersonOut.of(db.get(User, member.user_id)), role=member.role, joined_at=member.joined_at)
 
 
-@router.post("/groups/{group_id}/transfer", response_model=GroupOut)
+@router.post("/groups/{group_id}/transfer", response_model=GroupOut, dependencies=[Depends(rls.trusted)])
 def transfer_group(
     group_id: int, body: UsernameIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
@@ -524,6 +544,10 @@ def share_film(
         db.commit()
         raise ratelimit.too_many(SHARE)
     film = db.scalar(select(GroupMovie).where(GroupMovie.group_id == group_id, GroupMovie.movie_id == movie_id))
+    if film is None and body.on_watchlist is False and not body.recommended:
+        # "Take it off the watchlist", sent twice: it is off already. Without
+        # this the second one would read as "recommend it".
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That film isn't in this group.")
     was_recommended = film is not None and film.recommended
     was_listed = film is not None and film.on_watchlist
     if film is None:

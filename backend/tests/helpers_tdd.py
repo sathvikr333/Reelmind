@@ -5,6 +5,8 @@ so tests that are not about passwords don't pay for Argon2. Where a password is
 needed, `cheap_hashing` lowers the Argon2 cost inside the test only.
 """
 
+from datetime import date, timedelta
+
 import pytest
 from argon2 import PasswordHasher
 
@@ -46,11 +48,11 @@ def connect(db, a, b, status="accepted", requested_by=None, **columns) -> None:
 
 
 def add_activity(db, user, movie, *, rating=8, review="Loved it", watched_on=None, watchlist=True) -> None:
-    from datetime import date
-
+    # Recent, whenever the tests run: the statistics show the last 12 months.
+    watched_on = watched_on or date.today() - timedelta(days=3)
     db.add(Rating(user_id=user.id, movie_id=movie.id, rating=rating))
     db.add(Review(user_id=user.id, movie_id=movie.id, body=review))
-    db.add(DiaryEntry(user_id=user.id, movie_id=movie.id, watched_on=watched_on or date(2026, 1, 5)))
+    db.add(DiaryEntry(user_id=user.id, movie_id=movie.id, watched_on=watched_on))
     if watchlist:
         db.add(WatchlistItem(user_id=user.id, movie_id=movie.id))
     db.commit()

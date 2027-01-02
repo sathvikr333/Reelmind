@@ -9,6 +9,7 @@ import { WakingNotice } from '../ErrorState/WakingNotice';
 import { ShowMore } from '../ShowMore/ShowMore';
 import { errorText } from './errorText';
 import { GroupCard } from './GroupCard';
+import { GroupCardsSkeleton } from './GroupSkeletons';
 
 export function DiscoverGroups() {
   const [text, setText] = useState('');
@@ -32,10 +33,17 @@ export function DiscoverGroups() {
       </label>
       <h2 className="visually-hidden">Public groups</h2>
       {/* Always here, only its words change, so screen readers hear them. */}
-      <p className={status && !(found && paged.items.length > 0) ? 'note' : 'visually-hidden'} role="status">
+      <p className={found && paged.items.length === 0 ? 'note' : 'visually-hidden'} role="status">
         {status}
       </p>
-      {paged.status === 'loading' && <WakingNotice />}
+      {paged.status === 'loading' && (
+        <>
+          <div aria-hidden="true">
+            <GroupCardsSkeleton actions />
+          </div>
+          <WakingNotice />
+        </>
+      )}
       {paged.status === 'error' && <ErrorState message="Could not load public groups." onRetry={paged.reload} />}
       {found && (
         <>

@@ -1,98 +1,129 @@
-import { Link, NavLink } from 'react-router-dom';
-import { motion } from 'motion/react';
-import { useWatchlist } from '../../context/watchlistContext';
-import { Icon, type IconName } from '../Icon';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../context/authContext';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { LazyConfirmDialog } from '../ConfirmDialog/LazyConfirmDialog';
+import { Icon } from '../Icon';
 import { Logo } from '../Logo/Logo';
+import { NotificationBell } from '../Notifications/NotificationBell';
+import { AccountLinks } from './AccountLinks';
+import { NAV_ITEMS } from './navItems';
+import { NavLinks } from './NavLinks';
+import { ThemeToggle } from './ThemeToggle';
+import { useRail } from './useRail';
 import './Sidebar.css';
 
-interface NavItem {
-  to: string;
-  label: string;
-  icon: IconName;
-  /** Phones show five tabs; the rest is in the account menu. */
-  wideOnly?: boolean;
+interface SidebarProps {
+  open: boolean;
+  /** Must keep its identity between renders (a useState setter does). */
+  setOpen: (open: boolean) => void;
+  /** Phones: a menu that slides in, instead of a strip that is always there. */
+  asDrawer: boolean;
+  /** The button that opens the drawer; focus goes back to it. */
+  openerRef: RefObject<HTMLButtonElement | null>;
+  onUnread: (count: number) => void;
 }
-
-const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Home', icon: 'home' },
-  { to: '/watchlist', label: 'Watchlist', icon: 'bookmark' },
-  { to: '/groups', label: 'Groups', icon: 'film' },
-  { to: '/connections', label: 'Connections', icon: 'users', wideOnly: true },
-  { to: '/analytics', label: 'Analytics', icon: 'chart' },
-  { to: '/profile', label: 'Profile', icon: 'user' },
-  { to: '/settings', label: 'Settings', icon: 'settings', wideOnly: true },
-];
 
 /*
-  Props: the sidebar does not own the collapsed state. Its parent (AppShell)
-  owns it, because the main content's margin also depends on it.
-  The sidebar just shows the state and asks the parent to change it (onToggle).
+  One sidebar, two shapes:
+  - wide screens: a strip of icons that widens OVER the page (hover, keyboard
+    focus, or a tap on its button). The page never moves.
+  - phones: off screen until the header's menu button opens it, as a dialog.
+  The state lives in AppShell, because the header and the page need it too.
 */
-interface SidebarProps {
-  collapsed: boolean;
-  onToggle: () => void;
-}
+export function Sidebar({ open, setOpen, asDrawer, openerRef, onUnread }: SidebarProps) {
+  const ref = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const canHover = useMediaQuery('(hover: hover) and (pointer: fine)');
+  const { signOut } = useAuth();
+  const [bellOpen, setBellOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const rail = useRail({ ref, enabled: !asDrawer, open, setOpen, held: bellOpen });
 
-export function Sidebar({ collapsed, onToggle }: SidebarProps) {
-  const { ids } = useWatchlist();
+  const drawerOpen = asDrawer && open;
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const opener = openerRef.current;
+    closeRef.current?.focus();
+    document.body.style.overflow = 'hidden'; // the page behind must not scroll
+    return () => {
+      document.body.style.overflow = '';
+      // Runs after React has made the page behind reachable again (`inert`).
+      opener?.focus({ preventScroll: true });
+    };
+  }, [drawerOpen, openerRef]);
+
+  useEffect(() => {
+    if (!drawerOpen || bellOpen) return; // with the bell open, Escape closes that first
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [drawerOpen, bellOpen, setOpen]);
+
+  const close = () => setOpen(false);
+  // A mouse is still over the sidebar after a click; a finger is done with it.
+  const onNavigate = () => {
+    if (asDrawer || !canHover) close();
+  };
 
   return (
-    <aside className={`sidebar${collapsed ? ' is-collapsed' : ''}`}>
-      <Link to="/" className="sidebar__brand" aria-label="ReelMind home">
-        <Logo compact={collapsed} />
-      </Link>
+    <>
+      {asDrawer && <div className={`sidebar-scrim${open ? ' is-open' : ''}`} onClick={close} aria-hidden="true" />}
+      <aside
+        ref={ref}
+        id="sidebar"
+        className={`sidebar${open ? ' is-open' : ''}${asDrawer ? ' sidebar--drawer' : ''}`}
+        inert={asDrawer && !open}
+        aria-label="Sidebar"
+        {...(asDrawer ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Menu' } : undefined)}
+        {...rail}
+      >
+        <div className="sidebar__top">
+          <Link to="/" className="sidebar__brand" aria-label="ReelMind home" onClick={onNavigate}>
+            <Logo compact={!open && !asDrawer} />
+          </Link>
+          {asDrawer && (
+            <button ref={closeRef} type="button" className="sidebar__close" aria-label="Close menu" onClick={close}>
+              <Icon name="close" />
+            </button>
+          )}
+        </div>
 
-      <nav className="sidebar__nav" aria-label="Main">
-        {NAV_ITEMS.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === '/'}
-            className={({ isActive }) => `sidebar__link${isActive ? ' is-active' : ''}${item.wideOnly ? ' sidebar__link--wide' : ''}`}
-            title={collapsed ? item.label : undefined}
-          >
-            {({ isActive }) => (
-              <>
-                {/* layoutId makes this one highlight glide between links
-                    instead of disappearing and reappearing. */}
-                {isActive && (
-                  <motion.span
-                    layoutId="sidebar-active"
-                    className="sidebar__active"
-                    transition={{ type: 'spring', stiffness: 420, damping: 36 }}
-                  />
-                )}
-                <Icon name={item.icon} className="sidebar__icon" />
-                <span className="sidebar__label">{item.label}</span>
-                {item.to === '/watchlist' && ids.length > 0 && (
-                  <span className="sidebar__count">
-                    {ids.length}
-                    <span className="visually-hidden"> saved</span>
-                  </span>
-                )}
-              </>
-            )}
-          </NavLink>
-        ))}
-      </nav>
+        <nav className="sidebar__nav" aria-label={asDrawer ? 'All pages' : 'Main'}>
+          <NavLinks items={NAV_ITEMS} highlightId="sidebar-active" onNavigate={onNavigate} />
+        </nav>
 
-      <div className="sidebar__foot">
-        <p className="sidebar__tagline">
-          A film diary
-          <br />
-          for the obsessed.
-        </p>
-        <button
-          type="button"
-          className="sidebar__toggle"
-          onClick={onToggle}
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          <Icon name="panel" className="sidebar__icon" />
-          <span className="sidebar__label">Collapse</span>
-        </button>
-      </div>
-    </aside>
+        <div className="sidebar__foot">
+          <NotificationBell onOpenChange={setBellOpen} onUnread={onUnread} onNavigate={onNavigate} />
+          <ThemeToggle />
+          <AccountLinks onSignOut={() => setLeaving(true)} onNavigate={onNavigate} onLeave={asDrawer ? close : undefined} />
+          {/* Tablets: no mouse to hover with, so a button does it. */}
+          {!asDrawer && !canHover && (
+            <button
+              type="button"
+              className="sidebar__link sidebar__toggle"
+              onClick={() => setOpen(!open)}
+              aria-expanded={open}
+              aria-controls="sidebar"
+            >
+              <Icon name="panel" className="sidebar__icon" />
+              <span className="sidebar__label">{open ? 'Collapse' : 'Expand'}</span>
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Outside <aside>: React passes events from a dialog to the component
+          that contains it, so the mouse would never seem to leave the sidebar. */}
+      <LazyConfirmDialog
+        open={leaving}
+        title="Do you really want to sign out?"
+        confirmLabel="Sign out"
+        onClose={() => setLeaving(false)}
+        onConfirm={async () => signOut()}
+      >
+        <p>You’ll need your email and password to sign in again.</p>
+      </LazyConfirmDialog>
+    </>
   );
 }

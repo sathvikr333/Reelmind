@@ -16,6 +16,7 @@ from app.models import Group, GroupEvent, GroupInvitation, GroupMember, GroupMov
 
 RANK = {"member": 1, "admin": 2, "owner": 3}
 MAX_MEMBERS = 200
+MAX_GROUPS = 200  # per person: "my groups" is one list, without pages
 
 
 def not_found() -> HTTPException:
@@ -53,6 +54,9 @@ def add_member(db: Session, group: Group, user: User, role: str = "member") -> N
     count = db.scalar(select(func.count()).select_from(GroupMember).where(GroupMember.group_id == group.id))
     if count >= MAX_MEMBERS:
         raise HTTPException(status.HTTP_409_CONFLICT, "This group is full.")
+    joined = db.scalar(select(func.count()).select_from(GroupMember).where(GroupMember.user_id == user.id))
+    if joined >= MAX_GROUPS:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"You can be in {MAX_GROUPS} groups at most. Leave one first.")
     db.add(GroupMember(group_id=group.id, user_id=user.id, role=role))
     db.add(GroupEvent(group_id=group.id, actor_id=user.id, kind="joined" if role != "owner" else "created"))
 

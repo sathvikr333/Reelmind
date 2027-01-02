@@ -77,12 +77,12 @@ export function HomePage() {
     <>
       {trending.status === 'success' && <Hero movies={trending.data.slice(0, 5)} />}
       {trending.status === 'loading' && (
-        <div className="home__hero-placeholder" aria-busy="true">
+        <div className="home__hero-placeholder on-image on-image--top" aria-busy="true">
           <WakingNotice />
         </div>
       )}
       {trending.status === 'error' && (
-        <div className="home__hero-placeholder home__hero-placeholder--error">
+        <div className="home__hero-placeholder home__hero-placeholder--error on-image on-image--top">
           <ErrorState message="Could not load the featured films." onRetry={trending.reload} />
         </div>
       )}

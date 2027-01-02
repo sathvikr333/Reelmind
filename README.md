@@ -26,6 +26,9 @@ A film diary and discovery site: search any film, keep a watchlist, log what you
 - **Groups:** public or private, with invitations and three roles (owner, admin, member). Members recommend films, keep a shared watchlist, vote, and see each other's opinions and a feed of what's new.
 - **Notifications** inside the site, each kind with its own switch.
 - **Privacy settings:** choose who sees your profile, watchlist, diary, ratings, reviews and connections: everyone, your connections, or only you.
+- **Two-factor sign-in** with any authenticator app, and recovery codes. Optional for each member.
+- **Undo** for deleted reviews, diary entries and watchlist films.
+- **Dark and light theme**, or whatever your device uses.
 - **Preferences** that follow your account: reduced motion, trailer autoplay, hidden spoilers and favourite genres.
 - **Analytics:**
   - films watched, hours watched and rewatches
@@ -39,10 +42,10 @@ A film diary and discovery site: search any film, keep a watchlist, log what you
 | --- | --- |
 | Backend | Python 3.11, FastAPI, SQLAlchemy 2.0, Alembic, Pydantic, httpx |
 | Database | PostgreSQL 17 (`pg_trgm` for fuzzy title search) |
-| Auth | Argon2id password hashing, JWT access tokens, rotating refresh tokens in an httpOnly cookie |
+| Auth | Argon2id password hashing, JWT access tokens, rotating refresh tokens in an httpOnly cookie, optional TOTP |
 | Files | Pillow for profile pictures, stored in any S3-compatible bucket (boto3) |
 | Frontend | React 19, TypeScript, Vite, React Router, Motion. Plain CSS with design tokens. |
-| Quality | pytest (about 900 tests against a real Postgres), Vitest + Testing Library + MSW, Ruff, oxlint, GitHub Actions CI |
+| Quality | pytest (about 1,200 tests against a real Postgres), Vitest + Testing Library + MSW, Ruff, oxlint, GitHub Actions CI |
 | Deploy | Vercel (website), Render (API), Neon (Postgres), UptimeRobot (keep-alive and alerts) |
 
 ## Design notes
@@ -70,6 +73,7 @@ These are some of the choices made so the site keeps working under real traffic.
   - The refresh token is an httpOnly, SameSite cookie. The server stores only its SHA-256 hash and replaces it on every use.
   - Reusing an old refresh token signs that user out on every device.
 - **Privacy is part of the SQL.** One module (`app/privacy.py`) holds the rule for who may see what, and every list adds it to its query. Hidden rows never leave the database, so pages stay full and no route has to filter afterwards. Film averages are anonymous and still count everyone's ratings.
+- **The database checks privacy a second time.** Requests run as a restricted PostgreSQL role with row-level security, so a route that forgets a check still can't show or change someone else's rows.
 - **Uploaded pictures are rebuilt, not stored.** The server decodes the image and writes the pixels to a new WebP, which drops location data and anything else hidden in the file.
 - **Locks are always taken in the same order** (groups, then the user, then their sessions), so two requests can't end up waiting for each other.
 - **No database connection is held while waiting** for TMDB, a password hash or an upload.
@@ -94,6 +98,7 @@ frontend/
   src/components/ UI components, each with its own CSS file
   middleware.ts   runs on Vercel: passes the visitor's address to the API
 render.yaml       Render blueprint (the API; the database is on Neon)
+render.staging.yaml   the same for a separate test copy, see docs/OPERATIONS.md
 frontend/vercel.json  Vercel config (/api proxy, SPA routing, security headers)
 ```
 
@@ -188,9 +193,9 @@ Everything in this step happens on the Neon website. No tools to install.
    - `PUBLIC_URL`: the website address again. Links in emails use it.
 
    Render generates `JWT_SECRET` itself.
-3. Wait for the first deploy. It installs the dependencies, runs `alembic upgrade head` on Neon (creating every table), then starts the API.
+3. Wait for the first deploy. It installs the dependencies, runs the migrations on Neon (creating every table), then starts the API.
 4. Check it:
-   - `https://reelmind-api-XXXX.onrender.com/ping` should return `{"status":"ok"}`.
+   - `https://reelmind-api-XXXX.onrender.com/ping` should return `{"status":"ok","commit":"..."}`.
    - `/health` should return `{"status":"ok","database":"connected"}`.
 5. Optional: load films from your own computer. See [Working on the production database](#working-on-the-production-database). Search also adds films on its own as people search.
 
@@ -264,8 +269,8 @@ The API sends at most 100 verification and 150 reset emails a day; check that yo
 
 Code and database must match, so the order matters.
 
-- **If the release had no migration,** roll back to the previous deploy in Render and in Vercel.
-- **If it had one,** try to fix forward with a new commit. Old code can't start on a newer database: `alembic upgrade head` doesn't know the newer version, and the deploy stops.
+- **Normally,** roll back to the previous deploy in Render and in Vercel. A release may include a migration: the API starts with `scripts/migrate.py`, which leaves a newer database alone, and migrations only add things. GitHub can do this for you: see [Releases and rollbacks](docs/OPERATIONS.md#3-releases-and-rollbacks).
+- **To a version from before `scripts/migrate.py`** (December 28, 2026), fix forward with a new commit instead. That version stops at a database it doesn't know.
 - **To go back to before the social features anyway,** make a [backup](#backups-and-recovery) first. This deletes all connections, groups, notifications, privacy settings and preferences. Then, with the **new** code still checked out, run this from `backend/`, and only after that roll back the code:
 
   ```powershell
@@ -311,9 +316,13 @@ Remove-Item Env:REELMIND_REMOTE_DATABASE_URL                  # when you're done
 - `repair_genres` only touches films that have no genre, so it's safe to run again. If one film fails, it carries on and lists the failure at the end.
 - Migrations run on Render at each start. A migration that can't get a table lock within 5 seconds fails instead of blocking the site; deploy again at a quieter time.
 
+## Looking after the live site
+
+Monitoring, response times, tracing, automatic rollback, and what to do when it grows: [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
 ## Backups and recovery
 
-A backup holds email addresses and password hashes. Keep it private, and keep a copy somewhere other than this computer. Nothing runs backups for you: make one before each migration or bulk change, and on a regular day.
+A backup holds email addresses and password hashes. Keep it private, and keep a copy somewhere other than this computer. GitHub can make one every night, encrypted: see [Backups in OPERATIONS.md](docs/OPERATIONS.md#2-backups). Also make one by hand before a bulk change.
 
 The backup covers the database only. Uploaded files, such as profile pictures, live in file storage (a local folder in development, a storage bucket in production) and need copying separately. After an older backup is restored, some accounts may point at pictures that no longer exist; the site then shows their initials.
 

@@ -31,8 +31,8 @@
      a tight contact shadow and a wide soft one (three layers = depth). */
   box-shadow:
     0 0 0 1px var(--c-line),
-    0 6px 10px -6px rgba(0, 0, 0, 0.8),
-    0 22px 30px -18px rgba(0, 0, 0, 0.7);
+    0 6px 10px -6px color-mix(in srgb, var(--c-shadow) 80%, transparent),
+    0 22px 30px -18px color-mix(in srgb, var(--c-shadow) 70%, transparent);
   transform-style: preserve-3d;
   will-change: transform;
   transition: box-shadow 0.45s var(--ease-out);
@@ -47,8 +47,8 @@
   z-index: 2;
   border-radius: inherit;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+    inset 0 1px 0 color-mix(in srgb, var(--c-light) 20%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--c-light) 4%, transparent);
   transform: translateZ(31px);
   pointer-events: none;
 }
@@ -61,7 +61,7 @@
   right: 10%;
   z-index: -1;
   aspect-ratio: var(--card-ratio);
-  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.85), transparent);
+  background: radial-gradient(closest-side, var(--c-floor), transparent);
   opacity: 0.55;
   transform: translateY(96%) scaleY(0.1);
   transition:
@@ -95,7 +95,7 @@
   position: absolute;
   inset: 0;
   z-index: 3;
-  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.16) 48%, transparent 60%);
+  background: linear-gradient(115deg, transparent 35%, color-mix(in srgb, var(--c-light) 16%, transparent) 48%, transparent 60%);
   background-size: 300% 100%;
   background-position: 130% 0;
   pointer-events: none;
@@ -105,9 +105,9 @@
   .card:hover .card__frame,
   .card__link:focus-visible .card__frame {
     box-shadow:
-      0 0 0 1px rgba(255, 49, 85, 0.65),
-      0 14px 20px -10px rgba(0, 0, 0, 0.9),
-      0 40px 60px -24px rgba(0, 0, 0, 0.95),
+      0 0 0 1px color-mix(in srgb, var(--c-red-fill) 65%, transparent),
+      0 14px 20px -10px color-mix(in srgb, var(--c-shadow) 90%, transparent),
+      0 40px 60px -24px color-mix(in srgb, var(--c-shadow) 95%, transparent),
       0 0 44px -12px var(--c-red-glow);
   }
 
@@ -143,6 +143,16 @@
 
 .film-grid .card {
   --card-w: 100%;
+}
+
+/* There is room below a card here, so a long title gets a second line. */
+.film-grid .card__title {
+  display: -webkit-box;
+  white-space: normal;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .film-grid__skeleton {
@@ -212,7 +222,7 @@
   justify-content: flex-end;
   gap: 6px;
   padding: 14px;
-  background: linear-gradient(0deg, rgba(5, 5, 5, 0.94) 0%, rgba(5, 5, 5, 0.5) 45%, transparent 75%);
+  background: linear-gradient(0deg, color-mix(in srgb, var(--c-scrim) 94%, transparent) 0%, color-mix(in srgb, var(--c-scrim) 50%, transparent) 45%, transparent 75%);
   opacity: 0;
   transform: translateZ(30px) translateY(8px);
   transition:
@@ -320,8 +330,8 @@
   width: 34px;
   height: 34px;
   border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-s);
-  background: rgba(5, 5, 5, 0.72);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--c-scrim) 72%, transparent);
   color: var(--c-text);
   opacity: 0;
   transform: translateY(-4px);
@@ -338,8 +348,7 @@
 }
 
 .card__save:focus-visible,
-.card__save.is-saved,
-.card__save.is-watched {
+.card__save.is-saved {
   opacity: 1;
   transform: none;
 }
@@ -349,20 +358,10 @@
   opacity: 0.6;
 }
 
-.card__save.is-watched {
-  border-color: var(--c-gold);
-  color: var(--c-gold);
-}
-
-.card__save.is-saved.is-error {
-  border-color: var(--c-red);
-  background: var(--c-red);
-}
-
 .card__save.is-saved {
   border-color: var(--c-gold);
-  background: var(--c-gold);
-  color: var(--c-black);
+  background: var(--c-gold-fill);
+  color: var(--c-on-accent);
 }
 
 /* Touch screens have no hover: keep the save button reachable. */

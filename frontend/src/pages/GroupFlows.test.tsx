@@ -227,7 +227,7 @@ describe('group activity, leaving, settings', () => {
     await userEvent.clear(name);
     await userEvent.click(save);
     expect(name).toHaveAttribute('aria-invalid', 'true');
-    expect(name).toHaveAccessibleDescription('Give the group a name.');
+    expect(name).toHaveAccessibleDescription(/^Give the group a name\./);
     expect(name).toHaveFocus();
     await userEvent.type(name, 'First');
     await userEvent.dblClick(save);

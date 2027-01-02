@@ -33,7 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 from sqlalchemy import select
 
-from app import catalog
+from app import catalog, shared_cache
 from app.config import settings
 from app.models import Movie
 from app.tmdb import TMDBClient
@@ -123,6 +123,7 @@ def main() -> None:
     with TMDBClient(settings.tmdb_read_token) as tmdb:
         saved, skipped = seed(session_factory(target), tmdb, pages)
 
+    shared_cache.invalidate_movies()  # reaches the API only through Redis; else its lists refresh in 5 minutes
     print(f"Done: {saved} films saved, {skipped} skipped, in {time.perf_counter() - started:.0f}s")
 
 

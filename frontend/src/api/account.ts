@@ -7,17 +7,17 @@ import type { Session } from '../types/settings';
 import { startAt, type SessionUser } from './auth';
 import { ApiError, apiGet, apiRequest, refreshSession, withRefreshLock } from './client';
 
-/** These two replace or end the session while holding the refresh lock, so
+/** Some requests replace or end the session while holding the refresh lock, so
     they can't renew an expired token halfway: make sure of one first. */
-async function freshToken(): Promise<void> {
+export async function freshToken(): Promise<void> {
   const { status } = await refreshSession();
-  if (status === 'unavailable') throw new ApiError(503, 'Can’t reach the server right now. Please try again.');
+  if (status === 'unavailable') throw new ApiError(503, 'Can’t reach the server right now. Please try again.', undefined, 'session_unavailable');
 }
 
 /** Signs out every other device; this one continues with new tokens. */
 export async function changePassword(currentPassword: string, newPassword: string): Promise<SessionUser> {
   await freshToken();
-  return startAt('/auth/password', { current_password: currentPassword, new_password: newPassword });
+  return (await startAt('/auth/password', { current_password: currentPassword, new_password: newPassword })).user;
 }
 
 export async function getSessions(): Promise<Session[]> {

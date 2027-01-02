@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getMyInvitations } from '../api/groups';
+import { GroupsOff } from '../components/FeatureOff/FeatureOff';
 import { CreateGroupDialog } from '../components/Groups/CreateGroup';
 import { DiscoverGroups } from '../components/Groups/DiscoverGroups';
 import { Invitations } from '../components/Groups/Invitations';
@@ -9,6 +10,7 @@ import { MyGroups } from '../components/Groups/MyGroups';
 import { useEditable } from '../components/Groups/useEditable';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader/PageHeader';
+import { useFeatures } from '../context/featuresContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import '../components/Groups/Groups.css';
 
@@ -22,6 +24,8 @@ const TABS: { tab: Tab; to: string; label: string }[] = [
 
 export function GroupsPage({ tab }: { tab: Tab }) {
   useDocumentTitle('Groups');
+  const { features } = useFeatures();
+  if (!features.groups) return <GroupsOff />;
   return (
     <MemberOnly eyebrow="Watch together" title="Groups" invitation="Sign in to swap films with friends in groups.">
       {(user) => <Groups key={user.id} tab={tab} />}

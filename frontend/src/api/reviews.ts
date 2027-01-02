@@ -8,7 +8,8 @@
 */
 import type { CommunityStats } from '../types/movie';
 import type { MyFilmState, Reaction, Review, ReviewPage } from '../types/review';
-import { API_URL, ApiError, apiGet, apiRequest } from './client';
+import { explainError } from '../utils/explainError';
+import { API_URL, ApiError, apiDelete, apiGet, apiRequest } from './client';
 import { toStats, type MovieStatsDto } from './movies';
 
 export const MAX_REVIEW_LENGTH = 5000; // same as REVIEW_MAX_LENGTH in backend/app/models.py
@@ -57,7 +58,7 @@ function reviewError(error: unknown): ReviewError {
     if (error.status === 422) return new ReviewError(`Write between 1 and ${MAX_REVIEW_LENGTH} characters.`);
     if (error.status === 401) return new ReviewError('Please sign in again.');
   }
-  return new ReviewError('Could not save your review. Check your connection and try again.');
+  return new ReviewError(explainError(error).message);
 }
 
 async function sendReview(path: string, method: 'POST' | 'PATCH', body: string, hasSpoilers: boolean): Promise<Review> {
@@ -76,12 +77,9 @@ export function updateReview(reviewId: number, body: string, hasSpoilers = false
   return sendReview(`/reviews/${reviewId}`, 'PATCH', body, hasSpoilers);
 }
 
-export async function deleteReview(reviewId: number): Promise<void> {
-  try {
-    await apiRequest<void>(`/reviews/${reviewId}`, { method: 'DELETE' });
-  } catch (error) {
-    throw reviewError(error);
-  }
+/** Returns the id that can put it back (api/undo.ts). */
+export function deleteReview(reviewId: number): Promise<string | null> {
+  return apiDelete(`/reviews/${reviewId}`);
 }
 
 // ---- ratings and reactions: each answer is the film's updated numbers ----

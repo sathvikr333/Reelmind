@@ -18,6 +18,11 @@ export function backdropUrl(path: string | null, size: BackdropSize = 'w1280'): 
   return path ? `${TMDB_IMAGE_BASE}/${size}${path}` : undefined;
 }
 
+/** For srcSet, on a picture as wide as the screen: phones take the small one. */
+export function backdropSrcSet(path: string | null): string | undefined {
+  return path ? `${backdropUrl(path, 'w780')} 780w, ${backdropUrl(path, 'w1280')} 1280w` : undefined;
+}
+
 // Portraits: w185 for a card, h632 (632px high) for the actor's own page.
 export function profileUrl(path: string | null, size: 'w185' | 'h632' = 'w185'): string | undefined {
   return path ? `${TMDB_IMAGE_BASE}/${size}${path}` : undefined;

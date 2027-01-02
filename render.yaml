@@ -13,13 +13,14 @@ services:
     autoDeployTrigger: checksPass
     buildCommand: pip install -r requirements.txt
     # Migrations run before the server starts, so the schema is always current.
-    # alembic upgrade is safe to run on every start: it does nothing when the
-    # DB is already at head, and a failure stops the deploy before it serves.
+    # Safe on every start: scripts/migrate.py does nothing when there is nothing
+    # to do, and leaves a NEWER database alone, so going back to an earlier
+    # deploy works. A failure stops the deploy before it serves.
     # --no-proxy-headers: X-Forwarded-For can be written by anyone, so nothing
     # may rely on it. The API finds the visitor's IP itself (app/ratelimit.py).
     # --no-access-log: the API writes its own, without personal data.
     startCommand: >-
-      alembic upgrade head &&
+      python -m scripts.migrate &&
       uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-proxy-headers --no-access-log
     # /ping, not /health: Render calls this often, and /health would wake the
     # database every time (Neon's free compute hours would run out).
@@ -33,6 +34,8 @@ services:
         generateValue: true  # long random value made by Render, never in git
       - key: TMDB_READ_TOKEN
         sync: false
+      - key: WIKIDATA_USER_AGENT
+        sync: false  # e.g. my-site/1.0 (https://my-site.example), see backend/.env.example
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_PATH
@@ -58,6 +61,19 @@ services:
       # Email (README > Email). "off" hides password reset and verification.
       - key: EMAIL_BACKEND
         value: "off"
+      # Optional, see docs/OPERATIONS.md. Empty = off.
+      - key: TWO_FACTOR_KEY
+        sync: false  # two-factor sign-in. Keep a copy: without it, nobody's codes work
+      - key: SENTRY_DSN
+        sync: false  # error tracking
+      - key: REDIS_URL
+        sync: false  # shared cache, e.g. a free Render Key Value instance
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false  # tracing
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+      - key: METRICS_TOKEN
+        sync: false  # opens /metrics; 32+ random characters
       # One small process: 5 + 5 connections is plenty, and well under
       # Neon's connection limit for its smallest compute size.
       - key: DB_POOL_SIZE

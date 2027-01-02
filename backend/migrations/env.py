@@ -13,6 +13,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 import app.models  # noqa: F401  (importing registers every model on Base.metadata)
+from app import rls
 from app.config import settings
 from app.database import Base
 
@@ -47,6 +48,7 @@ def run_migrations_online() -> None:
         context.configure(connection=given, target_metadata=target_metadata)
         with context.begin_transaction():
             context.run_migrations()
+            rls.prepare(given)
         return
 
     connectable = create_engine(settings.database_url, poolclass=pool.NullPool)
@@ -61,6 +63,7 @@ def run_migrations_online() -> None:
 
         with context.begin_transaction():
             context.run_migrations()
+            rls.prepare(connection)
 
 
 if context.is_offline_mode():

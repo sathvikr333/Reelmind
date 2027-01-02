@@ -1,5 +1,10 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
+import { useFormErrors } from '../../hooks/useFormErrors';
+import { atField, explainError } from '../../utils/explainError';
+import { knownPassword } from '../../utils/rules';
+import { PasswordField } from '../Auth/PasswordField';
+import { FormMessage } from '../Field/Field';
 import { Modal } from '../Modal/Modal';
 import './ConfirmDialog.css';
 
@@ -29,52 +34,42 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
 }
 
 function ConfirmForm({ title, children, confirmLabel, askPassword, onConfirm, onClose, textId }: ConfirmDialogProps & { textId: string }) {
-  const errorId = useId();
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const errors = useFormErrors({ password: askPassword ? knownPassword(password) : '' });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
-    if (askPassword && !password) {
-      setError('Enter your password.');
-      return;
-    }
+    if (busy || !errors.check()) return;
     setBusy(true);
-    setError('');
     try {
       await onConfirm(password);
       onClose();
     } catch (e) {
-      setError(e instanceof ApiError && typeof e.detail === 'string' ? e.detail : 'That didn’t work. Please try again.');
+      const wrongPassword = askPassword && e instanceof ApiError && e.code === 'wrong_password';
+      errors.fail(e, wrongPassword ? atField('password', 'That password isn’t right.') : explainError(e));
       setBusy(false);
     }
   }
 
   return (
-    <form className="confirm" onSubmit={submit} noValidate>
+    <form className="confirm" ref={errors.form} onSubmit={submit} noValidate>
       <h2 className="confirm__title">{title}</h2>
       <div className="confirm__text" id={textId}>{children}</div>
       {askPassword && (
-        <label className="field">
-          <span>Your password</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            autoFocus
-            onChange={(e) => setPassword(e.target.value)}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errorId : undefined}
-          />
-        </label>
+        <PasswordField
+          label="Your password"
+          autoComplete="current-password"
+          autoFocus
+          value={password}
+          onChange={(value) => {
+            setPassword(value);
+            errors.changed('password');
+          }}
+          error={errors.errorOf('password')}
+        />
       )}
-      {error && (
-        <p className="form-error" role="alert" id={errorId}>
-          {error}
-        </p>
-      )}
+      <FormMessage message={errors.message} reference={errors.reference} />
       <div className="confirm__actions">
         <button type="button" className="btn btn--ghost" onClick={onClose}>
           Cancel

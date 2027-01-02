@@ -15,12 +15,15 @@ import logging
 import re
 import time
 import uuid
+from contextlib import nullcontext
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app import error_tracking, metrics, tracing
 
 _request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 
@@ -63,6 +66,8 @@ class _Formatter(logging.Formatter):
         }
         if request_id := current_request_id():
             entry["request_id"] = request_id
+        if trace_id := tracing.trace_id():
+            entry["trace_id"] = trace_id  # finds this request in the tracing service
         if record.exc_info:
             entry["exception"] = self.formatException(record.exc_info)
         return redact(json.dumps(entry, default=str))
@@ -80,6 +85,21 @@ def security_event(event: str, *, level: int = logging.INFO, **fields) -> None:
     """One line per security-relevant event (failed login, token reuse...).
     Pass ids, never emails, tokens or passwords."""
     security_log.log(level, event, extra={"fields": {"event": event, **fields}})
+
+
+def _log_request(method: str, route: str | None, status: int, seconds: float) -> None:
+    access_log.log(
+        logging.ERROR if status >= 500 else logging.INFO,
+        "request",
+        extra={
+            "fields": {
+                "method": method,
+                "route": route or "(no route)",
+                "status": status,
+                "ms": round(seconds * 1000, 1),
+            }
+        },
+    )
 
 
 class RequestContextMiddleware:
@@ -106,35 +126,47 @@ class RequestContextMiddleware:
             nonlocal status, response_started
             if message["type"] == "http.response.start":
                 status, response_started = message["status"], True
-                MutableHeaders(scope=message)["X-Request-ID"] = request_id
+                headers = MutableHeaders(scope=message)
+                headers["X-Request-ID"] = request_id
+                # The website's CDN (Vercel) may keep an answer that allows it.
+                # Most are about one person, so the default is a clear no;
+                # app/routers/movies.py says yes for the public lists.
+                headers.setdefault("Cache-Control", "no-store")
             await send(message)
 
+        # The name is filled in at the end: the route isn't known yet.
+        with nullcontext() if scope["path"] == "/ping" else tracing.span("request") as trace:
+            try:
+                await self._answer(scope, receive, send_with_id, request_id, lambda: response_started)
+            finally:
+                # The route's TEMPLATE (/movies/{movie_id}), so logs group well.
+                route = getattr(scope.get("route"), "path", None)
+                seconds = time.perf_counter() - started
+                if trace is not None:
+                    trace.update_name(f"{scope['method']} {route or '(no route)'}")
+                    trace.set_attributes(
+                        {
+                            "http.request.method": scope["method"],
+                            "http.route": route or "",
+                            "http.response.status_code": status,
+                            "reelmind.request_id": request_id,
+                        }
+                    )
+                if route != "/ping":  # the uptime monitor would drown everything else
+                    metrics.record(scope["method"], route or "(no route)", status, seconds)
+                    _log_request(scope["method"], route, status, seconds)
+                _request_id.reset(token)
+
+    async def _answer(self, scope, receive, send_with_id, request_id, has_started) -> None:
         try:
             await self.app(scope, receive, send_with_id)
-        except Exception:
+        except Exception as error:
             logging.getLogger("reelmind.errors").exception("unhandled error")
-            if response_started:
+            error_tracking.report(error, route=getattr(scope.get("route"), "path", None), request_id=request_id)
+            if has_started():
                 raise
             body = {"detail": "Something went wrong on our side.", "request_id": request_id}
             await JSONResponse(body, 500)(scope, receive, send_with_id)
-        finally:
-            # The route's TEMPLATE (/movies/{movie_id}), so logs group well.
-            route = getattr(scope.get("route"), "path", None)
-            level = logging.ERROR if status >= 500 else logging.INFO
-            if route != "/ping":  # the uptime monitor would drown everything else
-                access_log.log(
-                    level,
-                    "request",
-                    extra={
-                        "fields": {
-                            "method": scope["method"],
-                            "route": route or "(no route)",
-                            "status": status,
-                            "ms": round((time.perf_counter() - started) * 1000, 1),
-                        }
-                    },
-                )
-            _request_id.reset(token)
 
 
 class _TooLarge(Exception):

@@ -53,6 +53,10 @@ class TTLCache:
     def __len__(self) -> int:
         return len(self._items)
 
+    def discard(self, key: Hashable) -> None:
+        with self._lock:
+            self._items.pop(key, None)
+
     def clear(self) -> None:
         with self._lock:
             self._items.clear()

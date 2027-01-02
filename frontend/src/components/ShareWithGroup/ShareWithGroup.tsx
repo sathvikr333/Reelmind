@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getMyGroups, GROUP_NOTE_MAX, shareFilm } from '../../api/groups';
 import { useAuth } from '../../context/authContext';
+import { useFeatures } from '../../context/featuresContext';
 import { useAsync } from '../../hooks/useAsync';
 import type { Group, GroupFilm } from '../../types/social';
 import { ErrorState } from '../ErrorState/ErrorState';
@@ -23,6 +24,8 @@ export function ShareWithGroup({ movieId, movieTitle }: ShareWithGroupProps) {
   const [open, setOpen] = useState(false);
   // Still finding out who you are: neither the dialog nor a sign-in prompt yet.
   const unknown = !user && (checking || reconnecting);
+  const { features } = useFeatures();
+  if (!features.groups) return null;
 
   return (
     <>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getSentInvitations, inviteToGroup, withdrawInvitation } from '../../api/groups';
 import { getConnections } from '../../api/people';
+import { useToast } from '../../context/toastContext';
 import { usePaged } from '../../hooks/usePaged';
 import type { Person } from '../../types/social';
 import { ErrorState } from '../ErrorState/ErrorState';
@@ -22,7 +23,9 @@ interface InvitePanelProps {
 export function InvitePanel({ groupId, me, members }: InvitePanelProps) {
   const sent = useEditable(() => getSentInvitations(groupId), [groupId]);
   const connections = usePaged<Person>((cursor) => getConnections(me, cursor), me);
-  const [said, setSaid] = useState('');
+  const toast = useToast();
+  const say = (person: Person, text: string) =>
+    toast.show({ kind: 'success', key: `invitation:${groupId}:${person.username}`, text });
   const [sentHeading, focusSent] = useFocusTarget();
   const [inviteHeading, focusInvite] = useFocusTarget();
 
@@ -33,14 +36,14 @@ export function InvitePanel({ groupId, me, members }: InvitePanelProps) {
     await inviteToGroup(groupId, person.username);
     const invitedBy: Person = { username: me, displayName: null, avatarUrl: null };
     sent.update((list) => [{ person, invitedBy, createdAt: new Date().toISOString() }, ...list]);
-    setSaid(`Invitation sent to ${person.displayName || person.username}.`);
+    say(person, `Invitation sent to ${person.displayName || person.username}.`);
     focusInvite();
   }
 
   async function withdraw(person: Person) {
     await withdrawInvitation(groupId, person.username);
     sent.update((list) => list.filter((i) => i.person.username !== person.username));
-    setSaid(`Invitation to ${person.displayName || person.username} withdrawn.`);
+    say(person, `Invitation to ${person.displayName || person.username} withdrawn.`);
     focusSent();
   }
 
@@ -49,9 +52,6 @@ export function InvitePanel({ groupId, me, members }: InvitePanelProps) {
 
   return (
     <>
-      <p className="visually-hidden" role="status">
-        {said}
-      </p>
       <section>
         <h2 ref={inviteHeading} tabIndex={-1} className="group-section__title">
           Invite your connections

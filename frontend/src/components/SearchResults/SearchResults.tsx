@@ -1,21 +1,35 @@
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { SEARCH_PAGE_SIZE, searchMovies } from '../../api/movies';
 import { useAsync } from '../../hooks/useAsync';
 import { useSearchActions, useSearchFilters } from '../../hooks/useSearchFilters';
 import { ErrorState } from '../ErrorState/ErrorState';
 import { WakingNotice } from '../ErrorState/WakingNotice';
+import { Filters } from '../Filters/Filters';
+import { Icon } from '../Icon';
 import { PageHeader } from '../PageHeader/PageHeader';
 import { MovieCard } from '../MovieCard/MovieCard';
 import './SearchResults.css';
 
 /*
   The grid of films that replaces the home rows while a search is active.
-  It owns no input: the header has the search box and the filter popover.
-  This component only reads the filters (from the URL) and shows the matches.
+  It owns no input: the header has the search box. This component
+  reads the search from the URL, shows the matches and lets you narrow them.
 */
 export function SearchResults() {
   const { query, genre, decade, minRating } = useSearchFilters();
   const { clearAll } = useSearchActions();
+  const [filtering, setFiltering] = useState(false);
+  const filtersButton = useRef<HTMLButtonElement>(null);
+  // Removing the last filter removes this whole section, and the keyboard
+  // focus with the chip that was pressed: carry on from the page instead.
+  useEffect(
+    () => () => {
+      if (document.activeElement === document.body) document.getElementById('main')?.focus({ preventScroll: true });
+    },
+    [],
+  );
+  const activeCount = [genre !== '', decade !== null, minRating !== null].filter(Boolean).length;
 
   const results = useAsync(
     () => searchMovies({ query, genre, decade, minRating }),
@@ -36,9 +50,24 @@ export function SearchResults() {
               {results.data.total > SEARCH_PAGE_SIZE && ` · showing the top ${SEARCH_PAGE_SIZE}`}
             </span>
           )}
+        </div>
+        <div className="results__tools">
+          <button
+            ref={filtersButton}
+            type="button"
+            className="btn btn--ghost"
+            aria-expanded={filtering}
+            aria-controls="results-filters"
+            onClick={() => setFiltering(!filtering)}
+          >
+            <Icon name="sliders" /> Filters{activeCount > 0 && ` (${activeCount})`}
+          </button>
           <button type="button" className="btn btn--link" onClick={clearAll}>
             Clear all
           </button>
+        </div>
+        <div id="results-filters" className="results__filters" hidden={!filtering}>
+          {filtering && <Filters onReset={() => filtersButton.current?.focus()} />}
         </div>
       </PageHeader>
 

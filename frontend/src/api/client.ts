@@ -20,12 +20,25 @@
   - Only a 401 from /auth/refresh means "signed out". A network error, 5xx or
     429 means the server is unavailable: the session is kept and retried.
 */
+import { storage } from '../utils/storage';
 export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/+$/, '');
 
 /** "/movies" -> "<API_URL>/movies". Joined as text: `new URL('/movies', base)`
     would drop a base path like /api, and can't take a relative base at all. */
 export function apiUrl(path: string): URL {
   return new URL(API_URL + path, window.location.origin);
+}
+
+/** One field of a 422 that the server refused, and its (technical) reason. */
+export interface FieldIssue {
+  field: string;
+  message: string;
+}
+
+/** What only some errors have: how long to wait after a 429, the bad fields of a 422. */
+interface ErrorExtras {
+  retryAfter?: number;
+  issues?: FieldIssue[];
 }
 
 /** A non-2xx response. `status` lets callers treat 404 as "not found".
@@ -35,14 +48,26 @@ export class ApiError extends Error {
   readonly detail: unknown;
   readonly code: string | undefined;
   readonly requestId: string | undefined;
+  /** Seconds, from the Retry-After header. */
+  readonly retryAfter: number | undefined;
+  readonly issues: FieldIssue[];
 
-  constructor(status: number, message: string, detail?: unknown, code?: string, requestId?: string) {
+  constructor(
+    status: number,
+    message: string,
+    detail?: unknown,
+    code?: string,
+    requestId?: string,
+    { retryAfter, issues = [] }: ErrorExtras = {},
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.detail = detail;
     this.code = code;
     this.requestId = requestId;
+    this.retryAfter = retryAfter;
+    this.issues = issues;
   }
 }
 
@@ -52,15 +77,17 @@ interface ErrorBody {
   detail?: unknown;
   code?: string;
   request_id?: string;
+  errors?: FieldIssue[];
 }
 
 // Long, because the free API host can take most of a minute to wake up.
 export const REQUEST_TIMEOUT_MS = 60_000;
+const RETRY_DELAY_MS = 1_000;
 const SUPERSEDED_DELAY_MS = 250;
 const SUPERSEDED_RETRIES = 2;
 
 /** fetch() plus reading the body, both inside one time limit. */
-async function timedFetch(url: URL, init: RequestInit): Promise<{ status: number; ok: boolean; body: unknown }> {
+async function timedFetch(url: URL, init: RequestInit): Promise<{ status: number; ok: boolean; body: unknown; headers: Headers }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -72,7 +99,7 @@ async function timedFetch(url: URL, init: RequestInit): Promise<{ status: number
     } catch {
       if (response.ok) throw new ApiError(response.status, 'The server sent an unreadable answer.');
     }
-    return { status: response.status, ok: response.ok, body };
+    return { status: response.status, ok: response.ok, body, headers: response.headers };
   } catch (error) {
     if (controller.signal.aborted) throw new ApiError(0, 'The server took too long to answer.', undefined, 'timeout');
     throw error;
@@ -119,19 +146,32 @@ let sessionUserId: number | null = null;
 let epoch = 0;
 let refreshing: Promise<RefreshResult> | null = null;
 const listeners = new Set<(event: SessionEvent) => void>();
+const accountListeners = new Set<() => void>();
+
+/** Every change of who is signed in goes through here. */
+function setAccount(token: string | null, userId: number | null): void {
+  accessToken = token;
+  if (userId === sessionUserId) return;
+  sessionUserId = userId;
+  accountListeners.forEach((listener) => listener());
+}
+
+/** Another account, or none (see getSessionUserId). Not for a renewed token. */
+export function onAccountChange(listener: () => void): () => void {
+  accountListeners.add(listener);
+  return () => accountListeners.delete(listener);
+}
 
 export function startSession(token: string, userId: number): void {
   epoch++;
   refreshing = null;
-  accessToken = token;
-  sessionUserId = userId;
+  setAccount(token, userId);
 }
 
 export function endSession(): void {
   epoch++;
   refreshing = null;
-  accessToken = null;
-  sessionUserId = null;
+  setAccount(null, null);
 }
 
 export function getSessionUserId(): number | null {
@@ -186,12 +226,11 @@ export function refreshSession(): Promise<RefreshResult> {
     if (epoch !== startedIn) return { status: 'unavailable' };
     refreshing = null;
     if (result.status === 'ok') {
-      accessToken = result.session.access_token;
-      sessionUserId = result.session.user.id;
+      setAccount(result.session.access_token, result.session.user.id);
       emit({ type: 'refreshed', session: result.session });
     } else if (result.status === 'unauthenticated') {
       endSession();
-      localStorage.removeItem(SESSION_HINT);
+      storage.remove(SESSION_HINT);
       emit({ type: 'expired' });
     } else {
       emit({ type: 'unavailable' });
@@ -211,9 +250,11 @@ interface RequestOptions {
   body?: unknown;
   /** Let the browser finish sending it even if the page is closed. */
   keepalive?: boolean;
+  /** Makes a POST safe to repeat: see utils/idempotency.ts. */
+  idempotencyKey?: string;
 }
 
-function send(path: string, { method = 'GET', params = {}, body, keepalive }: RequestOptions) {
+function send(path: string, { method = 'GET', params = {}, body, keepalive, idempotencyKey }: RequestOptions) {
   const url = apiUrl(path);
   for (const [key, value] of Object.entries(params)) {
     if (value !== null && value !== undefined && value !== '') url.searchParams.set(key, String(value));
@@ -222,6 +263,7 @@ function send(path: string, { method = 'GET', params = {}, body, keepalive }: Re
   const isFile = body instanceof Blob;
   if (body !== undefined) headers['Content-Type'] = isFile ? body.type : 'application/json';
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
 
   return timedFetch(url, {
     method,
@@ -232,17 +274,59 @@ function send(path: string, { method = 'GET', params = {}, body, keepalive }: Re
   });
 }
 
+/*
+  A dropped connection (fetch throws a TypeError) or a proxy that couldn't
+  reach the API (502, 504) is usually over in a second: ask once more. Only
+  where a repeat does no harm: a GET, or a write with an idempotency key.
+  Not after our own timeout (you waited long enough) or a 503 (the API itself
+  said "not now").
+*/
+async function sendPatiently(path: string, options: RequestOptions): ReturnType<typeof send> {
+  const repeatable = (options.method ?? 'GET') === 'GET' || options.idempotencyKey !== undefined;
+  const owner = sessionUserId;
+  const first = await send(path, options).catch((error: unknown) => {
+    if (repeatable && error instanceof TypeError) return error;
+    throw error;
+  });
+  const failed = first instanceof TypeError || first.status === 502 || first.status === 504;
+  if (repeatable && failed) {
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    // Never under another account. (A guest who was just signed in is fine.)
+    if (owner === null || owner === sessionUserId) return send(path, options);
+  }
+  if (first instanceof TypeError) throw first;
+  return first;
+}
+
 // These start or end a session themselves, or run while holding the refresh
 // lock: a refresh in the middle would be wrong (or wait for itself).
-const NO_REFRESH = new Set(['/auth/login', '/auth/register', '/auth/logout', '/auth/logout-all', '/auth/password']);
+const NO_REFRESH = new Set([
+  '/auth/login',
+  '/auth/login/two-factor',
+  '/auth/register',
+  '/auth/logout',
+  '/auth/logout-all',
+  '/auth/password',
+  '/me/two-factor/enable',
+]);
 
 /** Any request. Throws ApiError on a non-2xx answer; 204 returns undefined. */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return (await request(path, options)).body as T;
+}
+
+/** DELETE something that can be taken back: returns the id for api/undo.ts
+    (null when there was nothing to delete). */
+export async function apiDelete(path: string): Promise<string | null> {
+  return (await request(path, { method: 'DELETE' })).headers.get('X-Undo-Id');
+}
+
+async function request(path: string, options: RequestOptions) {
   const owner = sessionUserId;
   const usedToken = accessToken;
   // fetch() only rejects on network failure (server down, CORS refused); an
   // HTTP error like 404 or 500 still "succeeds", so check response.ok.
-  let response = await send(path, options);
+  let response = await sendPatiently(path, options);
 
   // An expired access token: renew it and try this request once more.
   if (response.status === 401 && usedToken && !NO_REFRESH.has(path)) {
@@ -264,9 +348,13 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     const error = (response.body ?? {}) as ErrorBody;
     const message =
       typeof error.detail === 'string' ? error.detail : `${options.method ?? 'GET'} ${path} failed with ${response.status}`;
-    throw new ApiError(response.status, message, error.detail, error.code, error.request_id);
+    const requestId = error.request_id ?? response.headers.get('X-Request-ID') ?? undefined;
+    throw new ApiError(response.status, message, error.detail, error.code, requestId, {
+      retryAfter: Number(response.headers.get('Retry-After')) || undefined,
+      issues: Array.isArray(error.errors) ? error.errors : [],
+    });
   }
-  return response.body as T;
+  return response;
 }
 
 /** GET a path with query parameters; empty values are left out of the URL. */

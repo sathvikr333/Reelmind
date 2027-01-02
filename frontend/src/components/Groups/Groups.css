@@ -37,8 +37,8 @@
   min-width: 22px;
   padding: 0 7px;
   border-radius: 11px;
-  background: var(--c-red);
-  color: var(--c-black);
+  background: var(--c-red-fill);
+  color: var(--c-on-accent);
   font-size: 0.75rem;
   text-align: center;
 }
@@ -67,7 +67,7 @@
   border: 1px solid var(--c-line);
   border-radius: 16px;
   background: var(--c-surface-1);
-  box-shadow: 0 30px 50px -34px rgba(0, 0, 0, 0.95);
+  box-shadow: 0 30px 50px -34px color-mix(in srgb, var(--c-shadow) 95%, transparent);
 }
 
 .group-cover {
@@ -78,7 +78,7 @@
   overflow: hidden;
   background:
     radial-gradient(90% 120% at 15% 0%, var(--c-red-soft), transparent 60%),
-    linear-gradient(140deg, var(--c-surface-3), var(--c-black));
+    linear-gradient(140deg, var(--c-surface-3), var(--c-bg));
 }
 
 .group-cover img {
@@ -100,7 +100,7 @@
   display: grid;
   gap: 4px;
   padding: var(--space-7) var(--space-4) var(--space-3);
-  background: linear-gradient(transparent, rgba(5, 5, 5, 0.85) 45%, var(--c-black));
+  background: linear-gradient(transparent, color-mix(in srgb, var(--c-scrim) 85%, transparent) 45%, var(--c-scrim));
 }
 
 .group-card__name {
@@ -196,7 +196,7 @@
   min-height: 44px;
   padding: var(--space-3);
   border: 1px solid var(--c-line);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-field);
   cursor: pointer;
 }
 

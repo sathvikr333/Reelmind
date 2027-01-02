@@ -1,0 +1,58 @@
+# Render Blueprint for STAGING: the API as it will be, with made-up people.
+# Setting it up: docs/OPERATIONS.md, "Staging". Nothing here is shared with
+# production: another database, other secrets, another branch.
+#
+# Make it in a Render workspace of its own. The free hours (750 a month) are
+# counted per workspace, and production, which never sleeps, needs nearly all
+# of them.
+services:
+  - type: web
+    name: reelmind-api-staging
+    runtime: python
+    rootDir: backend
+    plan: free
+    region: singapore
+    branch: staging
+    autoDeployTrigger: checksPass
+    buildCommand: pip install -r requirements.txt
+    startCommand: >-
+      python -m scripts.migrate &&
+      uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-proxy-headers --no-access-log
+    healthCheckPath: /ping
+    envVars:
+      - key: ENVIRONMENT
+        value: staging  # shows a ribbon on the site, and refuses to send real email
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: DATABASE_URL
+        sync: false  # a Neon PROJECT of its own, never production's
+      - key: JWT_SECRET
+        generateValue: true
+      - key: TMDB_READ_TOKEN
+        sync: false
+      - key: TWO_FACTOR_KEY
+        sync: false  # a new one, see backend/.env.example
+      - key: PROXY_SECRET
+        sync: false  # a new one, the same as in Vercel's Preview settings
+      - key: TRUST_CLOUDFLARE_IP
+        value: "true"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_PATH
+        value: /api/auth
+      - key: CORS_ORIGINS
+        sync: false  # the staging site's address
+      - key: PUBLIC_URL
+        sync: false  # the same
+      - key: LOG_FORMAT
+        value: json
+      - key: DOCS_ENABLED
+        value: "true"  # handy for testing; production has it off
+      - key: STORAGE_BACKEND
+        value: "off"
+      - key: EMAIL_BACKEND
+        value: "off"
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "3"

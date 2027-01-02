@@ -4,7 +4,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, staging]
   pull_request:
 
 permissions:
@@ -31,14 +31,22 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 10
+      # What Render calls Key Value. The cache tests run against a real one.
+      redis:
+        image: valkey/valkey:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      REELMIND_TEST_REDIS_URL: redis://localhost:6379/0
       # Throwaway CI values, not secrets. Tests create and use their own
       # reelmind_test database on this server (tests/conftest.py).
       DATABASE_URL: postgresql+psycopg://postgres:ci_only_password@localhost:5432/reelmind
       JWT_SECRET: ci-only-throwaway-signing-key-for-tests-not-used-anywhere-else
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.11"
           cache: pip
@@ -51,8 +59,18 @@ jobs:
       - run: python -m pytest -q
       # Every migration must also apply cleanly to an empty database.
       - run: alembic upgrade head && alembic downgrade base && alembic upgrade head
+      - run: python -m scripts.migrate
       # Fails if app/models.py changed without a migration to match.
       - run: alembic check
+
+  # The image isn't used by our own hosting: this only proves that it builds
+  # and starts.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: docker build -t reelmind-api backend
+      - run: docker run --rm --entrypoint python -e DATABASE_URL=postgresql://x:x@localhost/x -e JWT_SECRET=ci-only-throwaway-signing-key-for-tests reelmind-api -c "import app.main"
 
   frontend:
     runs-on: ubuntu-latest
@@ -60,8 +78,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm

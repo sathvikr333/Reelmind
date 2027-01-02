@@ -20,7 +20,7 @@ import sys
 
 from sqlalchemy import exists, select
 
-from app import catalog
+from app import catalog, shared_cache
 from app.config import settings
 from app.models import Movie, MovieGenre
 from app.tmdb import TMDBClient
@@ -93,6 +93,7 @@ def main() -> None:
         return
     with TMDBClient(settings.tmdb_read_token) as tmdb:
         summary = repair(sessions, tmdb, target.url)
+    shared_cache.invalidate_movies()  # reaches the API only through Redis; else its lists refresh in 5 minutes
     print(
         f"Done: {summary['repaired']} repaired, {summary['no_genres_on_tmdb']} without genres on TMDB, "
         f"{summary['failed']} failed (of {summary['found']})."

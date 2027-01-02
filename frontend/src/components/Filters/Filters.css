@@ -1,0 +1,38 @@
+.filters {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.filters__group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.filters__group legend {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--c-text-faint);
+}
+
+/* About as high as the chips that will replace it, so little moves. */
+.filters__wait {
+  width: 100%;
+  height: 124px;
+  border-radius: var(--radius-field);
+  background: color-mix(in srgb, var(--c-text) 4%, transparent);
+}
+
+.filters__reset {
+  margin-left: -12px;
+  justify-self: start;
+}

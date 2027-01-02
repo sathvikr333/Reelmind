@@ -16,7 +16,8 @@ import type {
   Vote,
 } from '../types/social';
 import type { Page } from '../types/user';
-import { apiGet, apiRequest } from './client';
+import { submissionKeys } from '../utils/idempotency';
+import { apiGet, apiRequest, getSessionUserId } from './client';
 import { toPerson, type PersonDto } from './people';
 import { toFilm, type FilmBriefDto } from './users';
 
@@ -79,8 +80,13 @@ const toBody = (fields: Partial<GroupFields>) => ({
   cover_movie_id: fields.coverMovieId,
 });
 
-export const createGroup = async (fields: GroupFields) =>
-  toGroup(await apiRequest<GroupDto>('/groups', { method: 'POST', body: toBody(fields) }));
+const creating = submissionKeys();
+export async function createGroup(fields: GroupFields): Promise<Group> {
+  const body = toBody(fields);
+  return creating([getSessionUserId(), body], async (idempotencyKey) =>
+    toGroup(await apiRequest<GroupDto>('/groups', { method: 'POST', body, idempotencyKey })),
+  );
+}
 /** Only the fields given are changed. */
 export const editGroup = async (id: number, fields: Partial<GroupFields>) =>
   toGroup(await apiRequest<GroupDto>(`/groups/${id}`, { method: 'PATCH', body: toBody(fields) }));

@@ -4,9 +4,16 @@ import { usePreferences } from '../../context/preferencesContext';
 import { useAsync } from '../../hooks/useAsync';
 import { ErrorState } from '../ErrorState/ErrorState';
 import { FilterChip } from '../FilterChip/FilterChip';
+import { Icon } from '../Icon';
 import { Switch } from '../Switch/Switch';
 import { SaveNote } from './SaveNote';
 import { usePreferenceSaver } from './usePreferenceSaver';
+
+const THEMES = [
+  { value: 'dark', label: 'Dark', icon: 'moon' },
+  { value: 'light', label: 'Light', icon: 'sun' },
+  { value: 'system', label: 'Match my device', icon: 'screen' },
+] as const;
 
 const MAX_GENRES = 20; // same limit as backend/app/schemas.py
 
@@ -38,6 +45,23 @@ export function PreferenceSettings() {
         <p className="settings__note">
           {user ? 'Saved to your account, straight away.' : 'Saved in this browser, straight away.'}
         </p>
+        <fieldset className="theme-choice">
+          <legend>Theme</legend>
+          {THEMES.map(({ value, label, icon }) => (
+            <label key={value} className="theme-choice__option">
+              <input
+                type="radio"
+                name="theme"
+                value={value}
+                checked={shown.theme === value}
+                onChange={() => choose('theme', value)}
+              />
+              <Icon name={icon} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+        <SaveNote state={notes.theme} />
         {switches.map(({ key, label, hint }) => (
           <div className="setting" key={key}>
             <Switch label={label} hint={hint} checked={shown[key]} onChange={(on) => choose(key, on)} />

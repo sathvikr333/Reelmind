@@ -18,6 +18,7 @@ from sqlalchemy.exc import DataError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app import error_tracking
 from app.observability import current_request_id
 
 log = logging.getLogger("reelmind.errors")
@@ -58,6 +59,7 @@ async def _bad_value(_: Request, exc: DataError) -> JSONResponse:
 async def _database_unavailable(_: Request, exc: Exception) -> JSONResponse:
     # Every pooled connection busy, Neon waking up, or a statement timeout.
     log.error("database unavailable: %s", type(exc).__name__, exc_info=exc)
+    error_tracking.report(exc, request_id=current_request_id())
     return JSONResponse(
         {"detail": "The server is busy. Please try again in a moment.", "request_id": current_request_id()},
         503,

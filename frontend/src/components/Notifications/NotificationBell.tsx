@@ -15,13 +15,22 @@ import './Notifications.css';
    no timer: polling would keep the free database awake all day. */
 const STALE_AFTER_MS = 2 * 60 * 1000;
 
-export function NotificationBell() {
-  const { user } = useAuth();
-  // Keyed, so another account starts with an empty list.
-  return user ? <Bell key={user.id} /> : null;
+interface NotificationBellProps {
+  /** The panel opened or closed (the sidebar stays wide while it is open). */
+  onOpenChange?: (open: boolean) => void;
+  /** How many are unread, for the dot on the phone's menu button. */
+  onUnread?: (count: number) => void;
+  /** A notification was opened. */
+  onNavigate?: () => void;
 }
 
-function Bell() {
+export function NotificationBell(props: NotificationBellProps) {
+  const { user } = useAuth();
+  // Keyed, so another account starts with an empty list.
+  return user ? <Bell key={user.id} {...props} /> : null;
+}
+
+function Bell({ onOpenChange, onUnread, onNavigate }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<NotificationPage | null>(null);
   const [failed, setFailed] = useState(false);
@@ -83,6 +92,17 @@ function Bell() {
   }, []);
   useDismiss(rootRef, open, close);
 
+  // Signing out unmounts the bell: report "closed" and "none" then too.
+  useEffect(() => {
+    onOpenChange?.(open);
+    return () => onOpenChange?.(false);
+  }, [open, onOpenChange]);
+  const unread = data?.unread ?? 0;
+  useEffect(() => {
+    onUnread?.(unread);
+    return () => onUnread?.(0);
+  }, [unread, onUnread]);
+
   useEffect(() => {
     if (open) titleRef.current?.focus();
   }, [open]);
@@ -112,28 +132,33 @@ function Bell() {
     }
   }
 
+  function openOne() {
+    close();
+    onNavigate?.();
+  }
+
   function retry() {
     setFailed(false);
     load();
   }
 
-  const unread = data?.unread ?? 0;
   const label = unread > 0 ? `Notifications, ${unread} unread` : 'Notifications';
 
   return (
-    <div className="popover-anchor" ref={rootRef}>
+    <div className="notifications-anchor" ref={rootRef}>
       <button
         ref={buttonRef}
         type="button"
-        className="topbar__icon-btn"
+        className="sidebar__link"
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={label}
         onClick={toggle}
       >
-        <Icon name="bell" />
+        <Icon name="bell" className="sidebar__icon" />
+        <span className="sidebar__label">Notifications</span>
         {unread > 0 && (
-          <span className="topbar__badge" aria-hidden="true">
+          <span className="sidebar__count" aria-hidden="true">
             {unread > 9 ? '9+' : unread}
           </span>
         )}
@@ -145,14 +170,19 @@ function Bell() {
             className="popover notifications"
             role="dialog"
             aria-label="Notifications"
-            initial={{ opacity: 0, y: -10, scale: 0.97, rotateX: -6 }}
-            animate={{ opacity: 1, y: 0, scale: 1, rotateX: 0 }}
-            exit={{ opacity: 0, y: -6, scale: 0.98 }}
+            initial={{ opacity: 0, x: -10, scale: 0.98 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -6, scale: 0.98 }}
             transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
           >
-            <h2 ref={titleRef} tabIndex={-1} className="popover__title">
-              Notifications
-            </h2>
+            <div className="notifications__head">
+              <h2 ref={titleRef} tabIndex={-1} className="popover__title">
+                Notifications
+              </h2>
+              <button type="button" className="notifications__close" aria-label="Close notifications" onClick={close}>
+                <Icon name="close" />
+              </button>
+            </div>
             {!data && !failed && (
               <p className="notifications__note" role="status">
                 Loading…
@@ -174,7 +204,7 @@ function Bell() {
                     const actor = n.actor.displayName || n.actor.username;
                     return (
                       <li key={n.id}>
-                        <Link to={to} className={`notification${isNew ? ' is-unread' : ''}`} onClick={close}>
+                        <Link to={to} className={`notification${isNew ? ' is-unread' : ''}`} onClick={openOne}>
                           <Avatar name={actor} src={n.actor.avatarUrl} size={36} />
                           <span>
                             {isNew && <strong className="notification__new">New </strong>}

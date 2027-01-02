@@ -75,10 +75,6 @@
   text-decoration: underline;
 }
 
-.group-hero__said {
-  color: var(--c-gold);
-}
-
 .group-section__head {
   display: flex;
   flex-wrap: wrap;
@@ -142,7 +138,7 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: var(--c-red);
+  background: var(--c-red-fill);
   content: '';
 }
 

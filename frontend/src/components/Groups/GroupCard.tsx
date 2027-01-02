@@ -13,7 +13,7 @@ export function GroupCard({ group, children }: { group: Group; children?: ReactN
       <Tilt degrees={5}>
         <Link to={`/groups/${group.id}`} className="group-card__link">
           <GroupCover name={group.name} src={backdropUrl(group.coverPath, 'w780')} />
-          <div className="group-card__text">
+          <div className="group-card__text on-image">
             <h3 className="group-card__name">{group.name}</h3>
             <GroupMeta group={group} />
           </div>

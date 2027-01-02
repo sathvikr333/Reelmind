@@ -47,9 +47,9 @@
 .field textarea {
   width: 100%;
   padding: 13px 14px;
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-m);
-  background: var(--c-black);
+  border: 1px solid var(--c-field-line);
+  border-radius: var(--radius-field);
+  background: var(--c-field);
   color: var(--c-text);
   font: inherit;
   resize: vertical;
@@ -130,7 +130,7 @@
 }
 
 .switch input:checked + .switch__track {
-  background: var(--c-red);
+  background: var(--c-red-fill);
 }
 
 .switch input:checked + .switch__track::after {

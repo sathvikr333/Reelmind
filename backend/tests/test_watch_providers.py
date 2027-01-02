@@ -7,11 +7,12 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import catalog_fill, ratelimit, watch_providers
+from app import catalog_fill, ratelimit, watch_links, watch_providers
 from app.cache import TTLCache
 from app.database import get_db
 from app.main import app
 from app.tmdb import get_tmdb
+from app.wikidata import get_wikidata
 from tests.conftest import FakeTMDB
 from tests.test_movies import add_movie
 from tests.test_tmdb_client import OK, make_client, pooled  # noqa: F401  (pooled is a fixture)
@@ -92,7 +93,15 @@ def test_the_contract_shape(client, film):
     assert get(client, film, "?region=IN").json() == {
         "region": "IN",
         "link": LINK,
-        "stream": [{"id": 8, "name": "Netflix", "logo_path": "/x.png"}],
+        "stream": [
+            {
+                "id": 8,
+                "name": "Netflix",
+                "logo_path": "/x.png",
+                "url": "https://www.netflix.com/search?q=Inception",  # no Wikidata here
+                "url_kind": "search",
+            }
+        ],
         "free": [],
         "ads": [],
         "rent": [],
@@ -226,7 +235,7 @@ def test_the_bare_domain_is_trusted(client, film):
 )
 def test_a_bad_logo_becomes_null(client, film, logo):
     body = answer(client, film, {"IN": region(flatrate=[provider(8, "Netflix", logo=logo)])})
-    assert body["stream"] == [{"id": 8, "name": "Netflix", "logo_path": None}]
+    assert [(p["id"], p["name"], p["logo_path"]) for p in body["stream"]] == [(8, "Netflix", None)]
 
 
 def test_malformed_entries_are_skipped_one_by_one(client, film):
@@ -340,17 +349,40 @@ class PoolSpy(FakeTMDB):
         return super().watch_providers(tmdb_id)
 
 
+class WikidataSpy:
+    def __init__(self, pool):
+        self.pool, self.in_use = pool, []
+
+    def search(self, tmdb_id):
+        self.in_use.append(self.pool.checkedout())
+        return {"query": {"search": [{"title": "Q1"}]}}
+
+    def entity(self, qid):
+        self.in_use.append(self.pool.checkedout())
+        return {"entities": {qid: {"claims": {}}}}
+
+
 def test_no_database_connection_is_held_during_the_call(pooled):  # noqa: F811
     real, factory = pooled
     watch_providers.reset()
+    watch_links.reset()
     with factory() as db:
         movie_id = add_movie(db, "Inception", tmdb_id=TMDB_ID).id
         db.commit()
-    spy = PoolSpy(real.pool, providers_by_id={TMDB_ID: {}})
+    spy = PoolSpy(real.pool, providers_by_id={TMDB_ID: {"IN": region(flatrate=[NETFLIX])}})
+    wikidata = WikidataSpy(real.pool)
     app.dependency_overrides[get_tmdb] = lambda: spy
+    app.dependency_overrides[get_wikidata] = lambda: wikidata
     assert app.dependency_overrides[get_db]
-    assert TestClient(app).get(f"/movies/{movie_id}/providers").status_code == 200
+    client = TestClient(app)
+    assert client.get(f"/movies/{movie_id}/providers").status_code == 200
     assert spy.in_use == [0]
+    assert wikidata.in_use == [0, 0]
+    # TMDB's answer is cached now (no budget check, so no commit on that side).
+    watch_links.reset()
+    wikidata.in_use.clear()
+    assert client.get(f"/movies/{movie_id}/providers").status_code == 200
+    assert wikidata.in_use == [0, 0]
     assert real.pool.checkedout() == 0
 
 

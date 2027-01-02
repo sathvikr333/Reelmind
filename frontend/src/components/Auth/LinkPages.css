@@ -7,8 +7,7 @@
   max-width: 520px;
 }
 
-.link-page .field,
-.link-page .auth-field {
+.link-page .field {
   justify-self: stretch;
   margin: 0;
 }

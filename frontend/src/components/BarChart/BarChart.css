@@ -15,7 +15,7 @@
   display: block;
   margin: 0 0 var(--space-4) auto;
   padding: 6px 12px;
-  border: 1px solid var(--c-line-strong);
+  border: 1px solid var(--c-field-line);
   border-radius: 999px;
   background: transparent;
   color: var(--c-text-muted);
@@ -120,7 +120,7 @@
 }
 
 .chart__bar {
-  background: linear-gradient(var(--c-red), #c71f40);
+  background: linear-gradient(var(--c-red-fill), var(--c-red-deep));
   transition:
     filter 0.2s,
     box-shadow 0.3s;

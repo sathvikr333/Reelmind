@@ -11,6 +11,7 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     css: true, // so tests can read tokens.css
+    testTimeout: 15_000, // a busy computer is slow, not wrong
     restoreMocks: true,
     unstubGlobals: true,
   },

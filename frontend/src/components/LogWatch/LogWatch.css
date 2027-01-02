@@ -35,9 +35,9 @@
   max-width: 240px;
   min-height: 46px;
   padding: 10px 14px;
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-m);
-  background: var(--c-black);
+  border: 1px solid var(--c-field-line);
+  border-radius: var(--radius-field);
+  background: var(--c-field);
   color: var(--c-text);
   font: inherit;
   color-scheme: dark;

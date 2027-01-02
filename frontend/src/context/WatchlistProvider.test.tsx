@@ -166,6 +166,74 @@ describe('the watchlist page', () => {
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
   });
 
+  it('a guest’s films stay on screen while the list changes, and are fetched once', async () => {
+    guestList([1, 2]);
+    const asked: string[] = [];
+    const slow = deferred();
+    server.use(
+      http.get(`${API}/movies/:id`, async ({ params }) => {
+        asked.push(String(params.id));
+        if (params.id === '9') await slow.promise;
+        return HttpResponse.json(movieDto(Number(params.id)));
+      }),
+    );
+    renderApp(
+      <>
+        <Probe />
+        <WatchlistPage />
+      </>,
+    );
+    await screen.findByRole('heading', { name: 'Film 2' });
+    await userEvent.click(screen.getByRole('button', { name: 'toggle 9' }));
+    expect(screen.getByRole('heading', { name: 'Film 1' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Film 2' })).toBeInTheDocument();
+    slow.resolve();
+    expect(await screen.findByRole('heading', { name: 'Film 9' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Film 1 from watchlist' }));
+    expect(screen.queryByRole('heading', { name: 'Film 1' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Film 2' })).toBeInTheDocument();
+    expect(asked.sort()).toEqual(['1', '2', '9']);
+  });
+
+  it('"Try again" asks only for the guest films that failed', async () => {
+    guestList([1, 2]);
+    const asked: string[] = [];
+    let healthy = false;
+    server.use(
+      http.get(`${API}/movies/:id`, ({ params }) => {
+        asked.push(String(params.id));
+        if (params.id === '2' && !healthy) return new HttpResponse(null, { status: 500 });
+        return HttpResponse.json(movieDto(Number(params.id)));
+      }),
+    );
+    renderApp(<WatchlistPage />);
+    const again = await screen.findByRole('button', { name: /try again/i });
+    healthy = true;
+    asked.length = 0;
+    await userEvent.click(again);
+    expect(await screen.findByRole('heading', { name: 'Film 2' })).toBeInTheDocument();
+    expect(asked).toEqual(['2']);
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+  });
+
+  it('says so when a change could not be saved, until the next click', async () => {
+    signedIn();
+    server.use(
+      http.get(`${API}/me/watchlist`, () => HttpResponse.json([])),
+      http.put(`${API}/me/watchlist/9`, () => new HttpResponse(null, { status: 500 })),
+    );
+    renderApp(<Probe />, { toasts: true });
+    await waitFor(() => expect(screen.getByTestId('list')).toHaveTextContent('ready:'));
+    await userEvent.click(screen.getByRole('button', { name: 'toggle 9' }));
+    const message = 'Film 9 could not be added to your watchlist.';
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByTestId('list')).toHaveTextContent(/^ready:$/);
+    server.use(http.put(`${API}/me/watchlist/9`, noContent));
+    await userEvent.click(screen.getByRole('button', { name: 'toggle 9' }));
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+  });
+
   it('keeps the server’s order of requests when toggled quickly', async () => {
     signedIn();
     const gate = deferred();

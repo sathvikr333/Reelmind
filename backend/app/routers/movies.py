@@ -4,21 +4,29 @@ Our database is the catalogue the site serves. TMDB fills the gaps: a
 search we haven't seen before also asks TMDB and saves what it finds, and a
 film stored only as a summary gets its full details the first time someone
 opens it. If TMDB is slow or down, users still get what we have.
+
+The lists everybody sees alike (browsing, similar films, genres) come from
+app/shared_cache.py for a few minutes; a hit sends no query at all, because a
+session only takes a connection at its first one.
 """
 
+import json
+from collections.abc import Callable
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import TypeAdapter
 from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.orm import Session
 
-from app import catalog_fill, people_info, ratelimit, watch_providers
+from app import catalog_fill, people_info, ratelimit, shared_cache, watch_links, watch_providers
 from app.database import get_db
 from app.errors import ApiError
 from app.models import Genre, Movie, MovieGenre
 from app.schemas import CastMemberOut, MovieOut, MoviePage, WatchProvidersOut
 from app.tmdb import TMDBClient, get_tmdb
+from app.wikidata import WikidataClient, get_wikidata
 
 router = APIRouter(tags=["movies"])
 
@@ -32,6 +40,15 @@ MIN_VOTES_TOP_RATED = 200
 # score 5 to 1000, those below 3).
 MIN_POPULARITY_BY_DATE = 3
 
+# Films carry our rating counts, so they may not get much older than this.
+LIST_SECONDS = SIMILAR_SECONDS = 5 * 60
+GENRES_SECONDS = 60 * 60
+MAX_CACHED_OFFSET = 200  # the first pages are what people look at
+
+PAGE = TypeAdapter(MoviePage)
+FILMS = TypeAdapter(list[MovieOut])
+NAMES = TypeAdapter(list[str])
+
 Sort = Literal["popular", "top_rated", "newest", "upcoming"]
 
 # Whitelist: the user picks a NAME, we pick the column. User text never goes
@@ -43,6 +60,17 @@ SORTS = {
     "newest": Movie.release_date.desc().nulls_last(),
     "upcoming": Movie.release_date.asc(),  # soonest first
 }
+
+
+def shared(key: list, seconds: int, shape: TypeAdapter, query: Callable):
+    """query()'s result in the response's shape, from the cache if possible.
+    Only for answers that are the same whoever asks."""
+
+    def build():
+        # Through the schema first, so what is stored is what would be sent.
+        return shape.dump_python(shape.validate_python(query(), from_attributes=True), mode="json")
+
+    return shared_cache.cached("movies", json.dumps(key), seconds, build, shape.validate_python)
 
 
 def escape_like(text: str) -> str:
@@ -70,8 +98,9 @@ def apply_filters(
             or_(
                 Movie.title.ilike(pattern, escape="\\"),
                 Movie.director.ilike(pattern, escape="\\"),
-                # top_cast is an array: join it into one string to search it.
-                func.array_to_string(Movie.top_cast, " ").ilike(pattern, escape="\\"),
+                # top_cast is an array: this joins it into one string. Our own
+                # function (migration c4e2a7d91b60), because an index can use it.
+                func.movie_cast_text(Movie.top_cast).ilike(pattern, escape="\\"),
             )
         )
     if genre:
@@ -100,7 +129,19 @@ def apply_filters(
     return stmt
 
 
-@router.get("/movies", response_model=MoviePage)
+def for_the_cdn(request: Request, response: Response) -> None:
+    """Dependency: this answer is the same for everybody, so the website's CDN
+    may keep it for a minute, and for five more while it fetches a new one.
+    Visitors then get it from a city near them, without waking the API.
+    s-maxage is for shared caches only; browsers (max-age=0) always ask.
+
+    Not for a signed-in visitor, to be on the safe side, and not for a search:
+    what people look for has no business in a shared cache."""
+    if "authorization" not in request.headers and "q" not in request.query_params:
+        response.headers["Cache-Control"] = "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
+
+
+@router.get("/movies", response_model=MoviePage, dependencies=[Depends(for_the_cdn)])
 def list_movies(
     request: Request,
     # Literal: any other value is rejected with a 422 before this code runs.
@@ -121,31 +162,39 @@ def list_movies(
     q = q.strip() if q else None
     if q and offset == 0:
         catalog_fill.fill_from_search(db, tmdb, q, ratelimit.client_ip(request))
-    stmt = apply_filters(
-        select(Movie),
-        sort=sort,
-        q=q,
-        genre=genre,
-        year_from=year_from,
-        year_to=year_to,
-        min_rating=min_rating,
-    )
 
-    # Count with the SAME filters but without limit/offset: len(rows) would
-    # only ever be the size of this page.
-    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    def query():
+        stmt = apply_filters(
+            select(Movie),
+            sort=sort,
+            q=q,
+            genre=genre,
+            year_from=year_from,
+            year_to=year_to,
+            min_rating=min_rating,
+        )
 
-    # Movie.id breaks ties (many films share a rating or date), so the order
-    # is stable and a film can't show up on two pages.
-    order = [SORTS[sort], Movie.id]
-    if q:
-        # Searching "Up" should show the film called "Up" first, not the most
-        # popular film that merely contains "up" somewhere.
-        exact = case((func.lower(Movie.title) == q.lower(), 0), else_=1)
-        order.insert(0, exact)
-    rows = db.scalars(stmt.order_by(*order).limit(limit).offset(offset)).all()
+        # Count with the SAME filters but without limit/offset: len(rows) would
+        # only ever be the size of this page.
+        total = db.scalar(select(func.count()).select_from(stmt.subquery()))
 
-    return {"items": rows, "total": total, "limit": limit, "offset": offset}
+        # Movie.id breaks ties (many films share a rating or date), so the order
+        # is stable and a film can't show up on two pages.
+        order = [SORTS[sort], Movie.id]
+        if q:
+            # Searching "Up" should show the film called "Up" first, not the most
+            # popular film that merely contains "up" somewhere.
+            exact = case((func.lower(Movie.title) == q.lower(), 0), else_=1)
+            order.insert(0, exact)
+        rows = db.scalars(stmt.order_by(*order).limit(limit).offset(offset)).all()
+
+        return {"items": rows, "total": total, "limit": limit, "offset": offset}
+
+    if q or offset > MAX_CACHED_OFFSET:
+        return query()
+    # "newest" and "upcoming" depend on the day. The genre filter ignores case.
+    key = ["list", sort, genre and genre.lower(), year_from, year_to, min_rating, limit, offset, str(date.today())]
+    return shared(key, LIST_SECONDS, PAGE, query)
 
 
 @router.get("/movies/{movie_id}", response_model=MovieOut)
@@ -171,12 +220,17 @@ def movie_providers(
     region: str = Query("IN", pattern="^[A-Za-z]{2}$", description="Two-letter country code"),
     db: Session = Depends(get_db),
     tmdb: TMDBClient | None = Depends(get_tmdb),
+    wikidata: WikidataClient | None = Depends(get_wikidata),
 ):
-    """Where to watch this film (stream, rent, buy) in one country."""
+    """Where to watch this film (stream, rent, buy) in one country, with a
+    link to each service where we know one."""
     movie = db.get(Movie, movie_id)
     if movie is None:
         raise HTTPException(status_code=404, detail="Movie not found")
-    regions = watch_providers.regions_for(db, tmdb, movie.tmdb_id, ratelimit.client_ip(request))
+    # Read now: after a commit, touching `movie` would reconnect to reload it.
+    title, tmdb_id = movie.title, movie.tmdb_id
+    ip = ratelimit.client_ip(request)
+    regions = watch_providers.regions_for(db, tmdb, tmdb_id, ip)
     if regions is None:
         # 503, not an empty list: "we couldn't check" differs from "nowhere".
         raise ApiError(
@@ -185,7 +239,8 @@ def movie_providers(
             "providers_unavailable",
             headers={"Retry-After": "60"},
         )
-    return watch_providers.for_region(regions, region.upper())
+    answer = watch_providers.for_region(regions, region.upper())
+    return watch_links.add_links(db, wikidata, answer, title, tmdb_id, ip)
 
 
 @router.get("/movies/{movie_id}/cast", response_model=list[CastMemberOut])
@@ -211,38 +266,42 @@ def movie_cast(
     return cast
 
 
-@router.get("/movies/{movie_id}/similar", response_model=list[MovieOut])
+@router.get("/movies/{movie_id}/similar", response_model=list[MovieOut], dependencies=[Depends(for_the_cdn)])
 def similar_movies(
     movie_id: int,
     limit: int = Query(8, ge=1, le=20),
     db: Session = Depends(get_db),
 ):
     """Films sharing the most genres with this one, then the most popular."""
-    if db.get(Movie, movie_id) is None:
-        raise HTTPException(status_code=404, detail="Movie not found")
 
-    # Self-join of the link table: rows of OTHER films whose genre is one of
-    # this film's genres. GROUP BY film and COUNT = how many genres they share.
-    mine = MovieGenre.__table__.alias("mine")
-    theirs = MovieGenre.__table__.alias("theirs")
-    shared = func.count().label("shared")
-    overlap = (
-        select(theirs.c.movie_id, shared)
-        .join(mine, mine.c.genre_id == theirs.c.genre_id)
-        .where(mine.c.movie_id == movie_id, theirs.c.movie_id != movie_id)
-        .group_by(theirs.c.movie_id)
-        .subquery()
-    )
-    stmt = (
-        select(Movie)
-        .join(overlap, overlap.c.movie_id == Movie.id)
-        .order_by(overlap.c.shared.desc(), Movie.popularity.desc().nulls_last(), Movie.id)
-        .limit(limit)
-    )
-    return db.scalars(stmt).all()
+    def query():
+        if db.get(Movie, movie_id) is None:
+            raise HTTPException(status_code=404, detail="Movie not found")
+
+        # Self-join of the link table: rows of OTHER films whose genre is one of
+        # this film's genres. GROUP BY film and COUNT = how many genres they share.
+        mine = MovieGenre.__table__.alias("mine")
+        theirs = MovieGenre.__table__.alias("theirs")
+        in_common = func.count().label("shared")
+        overlap = (
+            select(theirs.c.movie_id, in_common)
+            .join(mine, mine.c.genre_id == theirs.c.genre_id)
+            .where(mine.c.movie_id == movie_id, theirs.c.movie_id != movie_id)
+            .group_by(theirs.c.movie_id)
+            .subquery()
+        )
+        stmt = (
+            select(Movie)
+            .join(overlap, overlap.c.movie_id == Movie.id)
+            .order_by(overlap.c.shared.desc(), Movie.popularity.desc().nulls_last(), Movie.id)
+            .limit(limit)
+        )
+        return db.scalars(stmt).all()
+
+    return shared(["similar", movie_id, limit], SIMILAR_SECONDS, FILMS, query)
 
 
-@router.get("/genres", response_model=list[str])
+@router.get("/genres", response_model=list[str], dependencies=[Depends(for_the_cdn)])
 def list_genres(db: Session = Depends(get_db)):
     """Every genre name, A to Z (for the filter menu)."""
-    return db.scalars(select(Genre.name).order_by(Genre.name)).all()
+    return shared(["genres"], GENRES_SECONDS, NAMES, lambda: db.scalars(select(Genre.name).order_by(Genre.name)).all())

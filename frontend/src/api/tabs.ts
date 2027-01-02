@@ -3,6 +3,7 @@
   the user's id travel: never a token. BroadcastChannel where the browser has
   it, otherwise the `storage` event (which fires in every OTHER tab).
 */
+import { storage } from '../utils/storage';
 export type TabMessage = { type: 'signed-in'; userId: number } | { type: 'signed-out' };
 
 const NAME = 'reelmind-auth';
@@ -17,7 +18,7 @@ export function announce(message: TabMessage): void {
   const out = getChannel();
   if (out) out.postMessage(message);
   // `at` makes every value new, so the event fires even for a repeat.
-  else localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...message, at: Date.now() }));
+  else storage.set(STORAGE_KEY, JSON.stringify({ ...message, at: Date.now() }));
 }
 
 export function onTabMessage(listener: (message: TabMessage) => void): () => void {

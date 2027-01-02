@@ -1,27 +1,29 @@
 /*
   Design tokens: the single source of truth for ReelMind's look.
   Components never hard-code a colour, font or spacing value; they use these
-  variables. A redesign (e.g. from Figma) mostly means editing this file.
+  variables (styles/tokens.test.ts checks it). Three blocks:
+    1. what is the same in every theme
+    2. the dark theme, which is also used ON PICTURES in the light theme
+    3. the light theme
+  For a see-through colour, mix a token: color-mix(in srgb, var(--c-text) 10%, transparent).
 */
 :root {
-  /* Brand palette */
-  --c-black: #050505;
-  --c-charcoal: #111111;
-  --c-red: #ff3155;
-  --c-gold: #ffd000;
+  /* Brand colours as a fill, with --c-on-accent text on them (never as text
+     on paper: use --c-red and --c-gold for that). */
+  --c-red-fill: #ff3155;
+  --c-red-deep: #c71f40;
+  --c-red-dark: #8c0f27;
+  --c-red-pale: #ff9bb0;
+  --c-gold-fill: #ffd000;
+  --c-on-accent: #050505;
 
-  /* Derived surfaces and text: warm off-white, like projector light */
-  --c-surface-1: #0b0b0b;
-  --c-surface-2: #181818;
-  --c-surface-3: #222222;
-  --c-text: #f2eee8;
-  --c-text-muted: #a7a198;
-  --c-text-faint: #8e8881; /* 4.5:1 or better on every surface */
-  --c-decor: #5f5a55; /* dots, rules and empty stars: never text */
-  --c-line: rgba(242, 238, 232, 0.09);
-  --c-line-strong: rgba(242, 238, 232, 0.22);
-  --c-red-soft: rgba(255, 49, 85, 0.16);
-  --c-red-glow: rgba(255, 49, 85, 0.45);
+  /* The shade laid over a picture so that text on it can be read, and the
+     light that glides over cards and buttons. */
+  --c-scrim: #050505;
+  --c-light: #ffffff;
+
+  /* Shadows. A half-strength brown on paper, where black would look dirty. */
+  --c-shadow: #000000;
 
   /* Type */
   --font-display: 'Bebas Neue', 'Arial Narrow', Impact, sans-serif;
@@ -40,7 +42,10 @@
 
   /* Shape and motion */
   --radius-s: 4px;
-  --radius-m: 6px;
+  --radius-m: 6px; /* posters and other pictures */
+  --radius-field: 12px; /* inputs, selects, list rows */
+  --radius-panel: 16px; /* cards, popovers, dialogs */
+  --radius-pill: 999px; /* buttons, tabs, chips */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
@@ -54,4 +59,85 @@
   --z-sidebar: 50;
   --z-modal: 100;
   --z-grain: 200;
+}
+
+/*
+  The dark theme. Also for whatever sits on a picture (class "on-image"): a
+  film's backdrop stays a dark cinema screen with light text in both themes.
+  The header is on that picture too ("on-image--top"), until the page scrolls
+  under it.
+  :where() skips a selector an older browser doesn't know instead of dropping
+  the whole rule.
+*/
+:where(
+  :root,
+  .on-image,
+  .modal:has(.on-image),
+  .shell__content:has(.on-image--top) > .topbar:not(.is-scrolled)
+) {
+  color-scheme: dark;
+
+  --c-bg: #050505; /* the page */
+  --c-field: #050505; /* inside a text field */
+  --c-surface-1: #0b0b0b;
+  --c-surface-2: #181818;
+  --c-surface-3: #222222;
+
+  /* Warm off-white, like projector light */
+  --c-text: #f2eee8;
+  --c-text-muted: #a7a198;
+  --c-text-faint: #8e8881; /* 4.5:1 or better on every surface */
+  --c-decor: #5f5a55; /* dots, rules and empty stars: never text */
+  --c-line: rgba(242, 238, 232, 0.09);
+  --c-line-strong: rgba(242, 238, 232, 0.22);
+  --c-field-line: rgba(242, 238, 232, 0.22); /* around fields and buttons */
+
+  --c-red: #ff3155; /* text, icons and outlines */
+  --c-red-soft: rgba(255, 49, 85, 0.16);
+  --c-red-glow: rgba(255, 49, 85, 0.45);
+  --c-gold: #ffd000; /* text and icons */
+  --c-star: #ffd000; /* big stars and bars */
+  --c-green: #3ec47a;
+
+  --c-header: rgba(5, 5, 5, 0.72); /* over the page once it scrolls */
+  --c-floor: rgba(0, 0, 0, 0.85); /* the shadow a film card stands on */
+  --c-overlay: #050505; /* behind dialogs and the phone menu */
+  --grain-opacity: 0.075;
+  --grain-blend: normal;
+}
+
+/*
+  The light theme: warm paper, like a printed festival programme. Red and gold
+  text is darker (4.5:1 on every surface); the fills keep the brand colours.
+*/
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --c-bg: #f6efe2;
+  --c-field: #fffdf8;
+  --c-surface-1: #fdf8ee;
+  --c-surface-2: #ede3d1;
+  --c-surface-3: #e3d6c0;
+
+  --c-text: #211812;
+  --c-text-muted: #564a3f;
+  --c-text-faint: #625548;
+  --c-decor: #b9a78e; /* clearly paler than a chosen star */
+  --c-line: rgba(74, 50, 28, 0.17);
+  --c-line-strong: rgba(74, 50, 28, 0.32);
+  --c-field-line: #8d7c68;
+
+  --c-red: #b01034;
+  --c-red-soft: rgba(255, 49, 85, 0.13);
+  --c-red-glow: rgba(255, 49, 85, 0.3);
+  --c-gold: #705000;
+  --c-star: #a86f00;
+  --c-green: #1f7d48;
+
+  --c-shadow: rgba(84, 56, 28, 0.42);
+  --c-header: rgba(246, 239, 226, 0.94);
+  --c-floor: transparent;
+  --c-overlay: rgba(44, 30, 18, 0.75);
+  --grain-opacity: 0.1;
+  --grain-blend: multiply;
 }

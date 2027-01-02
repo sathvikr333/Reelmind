@@ -9,7 +9,6 @@ import './LogWatch.css';
 interface LogWatchModalProps {
   open: boolean;
   onClose: () => void;
-  onLogged: () => void;
   filmTitle: string;
   activity: FilmActivity;
 }
@@ -19,7 +18,7 @@ interface LogWatchModalProps {
   rewatch, not an error. The stars here are the same rating as on the film
   page (one rating per film), so changing them here changes it there too.
 */
-export function LogWatchModal({ open, onClose, onLogged, filmTitle, activity }: LogWatchModalProps) {
+export function LogWatchModal({ open, onClose, filmTitle, activity }: LogWatchModalProps) {
   const dateId = useId();
   const [watchedOn, setWatchedOn] = useState(localToday);
   const [saving, setSaving] = useState(false);
@@ -36,7 +35,6 @@ export function LogWatchModal({ open, onClose, onLogged, filmTitle, activity }: 
     setError('');
     try {
       await activity.logWatch(watchedOn);
-      onLogged();
       onClose();
     } catch (err) {
       setError(err instanceof DiaryError ? err.message : 'Could not save it. Please try again.');
@@ -47,7 +45,7 @@ export function LogWatchModal({ open, onClose, onLogged, filmTitle, activity }: 
 
   return (
     <Modal open={open} onClose={onClose} label={`Log a watch of ${filmTitle}`} size="narrow">
-      <form className="log-watch" onSubmit={handleSubmit} noValidate>
+      <form className="log-watch on-image" onSubmit={handleSubmit} noValidate>
         <p className="log-watch__eyebrow">{times > 0 ? `Rewatch · seen ${times}× before` : 'Add to your diary'}</p>
         <h2 className="log-watch__title">{filmTitle}</h2>
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { declineInvitation, joinGroup } from '../../api/groups';
+import { useToast } from '../../context/toastContext';
 import type { GroupInvitation } from '../../types/social';
 import { ErrorState } from '../ErrorState/ErrorState';
 import { errorText } from './errorText';
@@ -17,7 +18,8 @@ interface InvitationsProps {
 
 export function Invitations({ status, invitations, onRetry, onAnswered }: InvitationsProps) {
   const [heading, focusHeading] = useFocusTarget();
-  const [said, setSaid] = useState<{ text: string; groupId?: number }>({ text: '' });
+  const toast = useToast();
+  const navigate = useNavigate();
 
   if (status === 'loading') {
     return (
@@ -30,7 +32,12 @@ export function Invitations({ status, invitations, onRetry, onAnswered }: Invita
 
   function answered(invitation: GroupInvitation, accepted: boolean) {
     const { id, name } = invitation.group;
-    setSaid(accepted ? { text: `You joined ${name}.`, groupId: id } : { text: `Invitation to ${name} declined.` });
+    toast.show({
+      kind: 'success',
+      key: `group:${id}`,
+      text: accepted ? `You joined ${name}.` : `Invitation to ${name} declined.`,
+      action: accepted ? { label: 'Open group', run: () => navigate(`/groups/${id}`) } : undefined,
+    });
     onAnswered(id);
     focusHeading();
   }
@@ -40,9 +47,6 @@ export function Invitations({ status, invitations, onRetry, onAnswered }: Invita
       <h2 ref={heading} tabIndex={-1} className="visually-hidden">
         Invitations
       </h2>
-      <p className="note" role="status">
-        {said.text} {said.groupId !== undefined && <Link to={`/groups/${said.groupId}`}>Open the group</Link>}
-      </p>
       {invitations.length === 0 ? (
         <p className="note">No invitations waiting.</p>
       ) : (

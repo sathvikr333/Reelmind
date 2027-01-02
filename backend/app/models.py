@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     SmallInteger,
     String,
     UniqueConstraint,
@@ -70,7 +71,8 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(unique=True)
     email: Mapped[str] = mapped_column(unique=True)
-    password_hash: Mapped[str]
+    # deferred: only read when asked for. Ordinary routes may not (app/rls.py).
+    password_hash: Mapped[str] = mapped_column(deferred=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # Public profile text (optional).
     display_name: Mapped[str | None]
@@ -161,6 +163,37 @@ class Movie(Base):
             postgresql_using="gin",
             postgresql_ops={"title": "gin_trgm_ops"},
         ),
+        # Search looks in all three, and one without an index would mean
+        # reading every film. movie_cast_text() joins the names (migration
+        # c4e2a7d91b60); queries must use the same function.
+        Index(
+            "ix_movies_director_trgm",
+            "director",
+            postgresql_using="gin",
+            postgresql_ops={"director": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_movies_cast_trgm",
+            func.movie_cast_text(text("top_cast")).label("names"),
+            postgresql_using="gin",
+            postgresql_ops={"names": "gin_trgm_ops"},
+        ),
+        # One per way to sort, in exactly the query's order: Postgres reads the
+        # first 20 from the index instead of sorting the whole table.
+        Index("ix_movies_popular", text("popularity DESC NULLS LAST"), "id"),
+        Index(
+            "ix_movies_top_rated",
+            text("vote_average DESC NULLS LAST"),
+            "id",
+            postgresql_where=text("vote_count >= 200"),
+        ),
+        Index(
+            "ix_movies_newest",
+            text("release_date DESC NULLS LAST"),
+            "id",
+            postgresql_where=text("popularity >= 3"),
+        ),
+        Index("ix_movies_upcoming", "release_date", "id", postgresql_where=text("popularity >= 3")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -478,6 +511,7 @@ class GroupEvent(Base):
             "kind IN ('created', 'joined', 'left', 'recommended', 'watchlisted')", name="group_events_kind_valid"
         ),
         Index("group_events_group_id_idx", "group_id", "id"),
+        Index("ix_group_events_created_at", "created_at"),  # for deleting old ones
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -497,6 +531,7 @@ class Notification(Base):
             name="notifications_kind_valid",
         ),
         Index("notifications_user_id_idx", "user_id", "id"),
+        Index("ix_notifications_created_at", "created_at"),  # for deleting old ones
         # The unread badge is asked for often: count only unread rows.
         Index("notifications_unread_idx", "user_id", postgresql_where=text("read_at IS NULL")),
     )
@@ -509,3 +544,90 @@ class Notification(Base):
     movie_id: Mapped[int | None] = mapped_column(ForeignKey("movies.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FeatureFlag(Base):
+    """A feature switched on or off (app/flags.py). No row = its default."""
+
+    __tablename__ = "feature_flags"
+    __table_args__ = (CheckConstraint("percent BETWEEN 0 AND 100", name="feature_flags_percent_check"),)
+
+    name: Mapped[str] = mapped_column(primary_key=True)
+    enabled: Mapped[bool]
+    percent: Mapped[int] = mapped_column(SmallInteger, server_default="100")
+    user_ids: Mapped[list[int]] = mapped_column(ARRAY(Integer), server_default="{}")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DeletedItem(Base):
+    """What somebody just deleted, for a few minutes (app/undo.py)."""
+
+    __tablename__ = "deleted_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str]
+    data: Mapped[dict] = mapped_column(JSONB)
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class IdempotencyKey(Base):
+    """A request that must not be done twice, and what it made (app/idempotency.py).
+
+    No foreign key to users: its insert would lock the user row, and changes to
+    groups must lock the group before the user. Rows live for a day."""
+
+    __tablename__ = "idempotency_keys"
+
+    user_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    key: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    request_hash: Mapped[str]
+    resource_id: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class Job(Base):
+    """Work to do after the response (app/jobs.py). Done = the row is deleted."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (Index("ix_jobs_waiting", "run_at", "id", postgresql_where=text("failed_at IS NULL")),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    kind: Mapped[str]
+    payload: Mapped[dict] = mapped_column(JSONB, server_default="{}")
+    run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # a worker has it
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # given up
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------- two-factor sign-in ----------
+
+
+class TwoFactor(Base):
+    """A person's authenticator secret (app/two_factor.py). Until enabled_at is
+    set it is an unfinished setup, which sign-in ignores."""
+
+    __tablename__ = "two_factor"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    secret_encrypted: Mapped[str]
+    enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The half minute of the last code used: that one and older are refused.
+    last_step: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RecoveryCode(Base):
+    """For a lost phone. Only the hash is stored; using one deletes it."""
+
+    __tablename__ = "recovery_codes"
+    __table_args__ = (UniqueConstraint("user_id", "code_hash", name="recovery_codes_user_hash_unique"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    code_hash: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -1,15 +1,24 @@
 # What the API needs to run (production). Versions are pinned so a deploy
 # installs exactly what was tested; upgrade on purpose, then run the tests.
 -c constraints.txt
-fastapi==0.162.0
-uvicorn[standard]==0.54.0
+fastapi==0.169.1
+uvicorn[standard]==0.58.0
 SQLAlchemy==2.1.10
-psycopg[binary]==3.3.10
+psycopg[binary]==3.3.11
 pydantic-settings==2.16.4
 alembic==1.20.1
 httpx==0.29.0
 argon2-cffi==25.1.0
 PyJWT==2.15.1
+# Two-factor sign-in: encrypting the secrets, the codes, the QR picture.
+cryptography==51.0.1
+pyotp==2.12.5
+segno==1.6.6
 email-validator==2.4.0
 pillow==13.0.0  # checks and re-encodes profile pictures
 boto3==1.45.8  # S3-compatible object storage (profile pictures)
+redis==8.2.1  # shared cache, only used with REDIS_URL
+sentry-sdk==3.1.0  # error tracking, only used with SENTRY_DSN
+# Tracing, only loaded with OTEL_EXPORTER_OTLP_ENDPOINT.
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2

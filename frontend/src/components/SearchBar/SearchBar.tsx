@@ -53,6 +53,7 @@ export function SearchBar({
           type="search"
           className="search__input"
           value={value}
+          maxLength={100} // the API's limit for ?q=
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Escape') return;
@@ -65,14 +66,10 @@ export function SearchBar({
           spellCheck={false}
         />
 
-        {value ? (
+        {value && (
           <button type="button" className="search__clear" onClick={() => onChange('')} aria-label="Clear search">
             <Icon name="close" />
           </button>
-        ) : (
-          <kbd className="search__kbd" aria-hidden="true">
-            /
-          </kbd>
         )}
 
         <span className={`search__progress${busy ? ' is-busy' : ''}`} aria-hidden="true" />

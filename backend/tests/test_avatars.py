@@ -36,8 +36,9 @@ class MemoryStorage:
 
 
 @pytest.fixture
-def store(client):
+def store(client, monkeypatch):
     storage = MemoryStorage()
+    monkeypatch.setattr("app.storage._configured", lambda: storage)  # what the job queue uses
     app.dependency_overrides[get_storage] = lambda: storage
     return storage
 

@@ -8,7 +8,7 @@
   z-index: 40;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 12px;
   height: 76px;
   margin-bottom: -76px;
@@ -22,7 +22,7 @@
 }
 
 .topbar.is-scrolled {
-  background: rgba(5, 5, 5, 0.72);
+  background: var(--c-header);
   border-bottom-color: var(--c-line);
   -webkit-backdrop-filter: blur(16px) saturate(1.2);
   backdrop-filter: blur(16px) saturate(1.2);
@@ -32,85 +32,48 @@
   display: none;
 }
 
-/* The search grows when focused: it feels like it takes the stage. */
+/* The search has the header to itself: centred, and wide enough to lead. */
 .topbar__search {
-  flex: 0 1 400px;
-  min-width: 0;
-  transition: flex-basis 0.5s var(--ease-out);
-}
-
-.topbar__search:focus-within {
-  flex-basis: 520px;
-}
-
-.popover-anchor {
   position: relative;
-  flex: none;
+  flex: 0 1 600px;
+  min-width: 0;
 }
 
-/* ---- round icon buttons ---- */
-.topbar__icon-btn,
-.topbar__avatar {
+/* ---- the phone's menu button ---- */
+.topbar__menu {
   position: relative;
   display: grid;
+  flex: none;
   place-items: center;
-  width: 46px;
-  height: 46px;
-  border: 1px solid var(--c-line-strong);
-  border-radius: 14px;
-  background: rgba(14, 14, 14, 0.72);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 12px 28px -14px rgba(0, 0, 0, 0.9);
-  color: var(--c-text-muted);
-  cursor: pointer;
-  transition:
-    color 0.2s,
-    border-color 0.2s,
-    transform 0.35s var(--ease-out),
-    box-shadow 0.35s;
-}
-
-.topbar__avatar {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--c-field-line);
   border-radius: 50%;
-}
-
-.topbar__icon-btn:active,
-.topbar__avatar:active {
-  transform: translateY(0) scale(0.95);
-}
-
-.topbar__icon-btn[aria-expanded='true'],
-.topbar__avatar[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--c-surface-1) 72%, transparent);
   color: var(--c-text);
-  border-color: var(--c-red);
 }
 
-.topbar__icon-btn svg,
-.topbar__avatar svg {
+.topbar__menu:active {
+  transform: scale(0.95);
+}
+
+.topbar__menu svg {
   width: 20px;
   height: 20px;
 }
 
-.topbar__badge {
+.topbar__dot {
   position: absolute;
-  top: -6px;
-  right: -6px;
-  display: grid;
-  place-items: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 10px;
-  background: var(--c-red);
-  color: #050505;
-  font-size: 0.72rem;
-  font-weight: 700;
+  top: 1px;
+  right: 1px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--c-bg);
+  border-radius: 50%;
+  background: var(--c-red-fill);
 }
 
-/* ---- dropdown panels (glass) ---- */
+/* ---- dropdown panels (glass): filters and notifications ---- */
 .popover {
   position: absolute;
   top: calc(100% + 12px);
@@ -118,50 +81,16 @@
   z-index: 5;
   padding: 18px;
   border: 1px solid var(--c-line-strong);
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.01)),
-    rgba(12, 12, 12, 0.88);
+    linear-gradient(180deg, color-mix(in srgb, var(--c-light) 6%, transparent), color-mix(in srgb, var(--c-light) 1%, transparent)),
+    color-mix(in srgb, var(--c-surface-1) 94%, transparent);
   -webkit-backdrop-filter: blur(22px) saturate(1.2);
   backdrop-filter: blur(22px) saturate(1.2);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 40px 80px -24px rgba(0, 0, 0, 0.95),
+    inset 0 1px 0 color-mix(in srgb, var(--c-light) 10%, transparent),
+    0 40px 80px -24px color-mix(in srgb, var(--c-shadow) 95%, transparent),
     0 0 60px -30px var(--c-red-glow);
-  transform-origin: top right;
-}
-
-.popover--filters {
-  display: grid;
-  gap: var(--space-5);
-  width: min(560px, calc(100vw - 2 * var(--gutter)));
-}
-
-.popover--menu {
-  display: grid;
-  gap: 2px;
-  min-width: 220px;
-  padding: 10px;
-}
-
-.popover__group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.popover__group legend {
-  width: 100%;
-  margin-bottom: 8px;
-  padding: 0;
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--c-text-faint);
 }
 
 .popover__title {
@@ -173,52 +102,37 @@
   color: var(--c-text-faint);
 }
 
-.menu-link {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 11px 12px;
-  border-radius: 10px;
-  color: var(--c-text-muted);
-  transition:
-    color 0.2s,
-    background-color 0.2s,
-    transform 0.3s var(--ease-out);
+.popover--filters {
+  left: 0;
+  max-height: calc(100vh - 76px - 24px);
+  max-height: calc(100dvh - 76px - 24px);
+  overflow-y: auto;
+  transform-origin: top center;
 }
 
-.menu-link.active {
-  color: var(--c-text);
-  background: var(--c-red-soft);
+/* Stays in sight while the chips scroll behind it. */
+.popover__done {
+  position: sticky;
+  bottom: 0;
+  justify-content: center;
+  width: 100%;
+  margin-top: var(--space-4);
 }
 
-.menu-link svg {
-  width: 19px;
-  height: 19px;
-}
-
-.menu-link__count {
-  margin-left: auto;
-  padding: 1px 8px;
-  border-radius: 10px;
-  background: var(--c-red);
-  color: #050505;
-  font-size: 0.75rem;
-  font-weight: 700;
-}
-
-/* ---- phones: brand + slim search + two buttons in one row ---- */
+/* ---- phones: menu, brand and search in one row ---- */
 @media (max-width: 820px) {
   .topbar {
-    gap: 8px;
+    gap: 10px;
     height: 64px;
     margin-bottom: -64px;
     padding: 0 14px;
-    justify-content: flex-start;
   }
 
   .topbar__brand {
-    display: block;
+    display: grid;
     flex: none;
+    place-items: center;
+    min-height: 44px;
   }
 
   .topbar__brand .logo__mark {
@@ -226,123 +140,24 @@
     height: 30px;
   }
 
-  .topbar__search,
-  .topbar__search:focus-within {
+  .topbar__search {
+    position: static; /* the panel spans the header, not just the box */
     flex: 1 1 0;
   }
 
-  .topbar__icon-btn,
-  .topbar__avatar {
-    width: 42px;
-    height: 42px;
-  }
-
-  /* On a phone the panels span the screen instead of hanging off a button. */
-  .popover-anchor {
-    position: static;
-  }
-
-  .popover {
-    position: fixed;
+  .popover--filters {
     top: 72px;
     left: 14px;
     right: 14px;
-    width: auto;
+    /* dvh: the height that is left when the keyboard or address bar shows. */
     max-height: calc(100vh - 72px - var(--bottom-bar-h) - 24px);
-    overflow-y: auto;
-  }
-
-  .popover--menu {
-    left: auto;
-    min-width: 220px;
+    max-height: calc(100dvh - 72px - var(--bottom-bar-h) - 24px);
   }
 }
 
-/* Very small phones: the icon alone, so the search keeps enough room. */
+/* Phones: the icon alone, so the search keeps enough room. */
 @media (max-width: 520px) {
   .topbar__brand .logo__word {
     display: none;
-  }
-}
-
-/* Hover effects only on devices that can hover. On touch screens a tap
-   would otherwise leave the element stuck in its hover state. */
-@media (hover: hover) {
-  .topbar__icon-btn:not([aria-expanded='true']):hover,
-  .topbar__avatar:not([aria-expanded='true']):hover {
-    color: var(--c-text);
-    border-color: rgba(242, 238, 232, 0.38);
-    transform: translateY(-2px);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.12),
-      0 16px 30px -12px rgba(255, 49, 85, 0.35);
-  }
-
-  .menu-link:not(.active):hover {
-    color: var(--c-text);
-    background: var(--c-surface-3);
-    transform: translateX(3px);
-  }
-}
-
-.topbar__initials {
-  font-family: var(--font-display);
-  font-size: 1.1rem;
-  color: var(--c-text);
-}
-
-.popover__auth {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  padding: 6px 6px 12px;
-}
-
-.popover__auth .btn {
-  justify-content: center;
-  height: 42px;
-  padding: 0 12px;
-}
-
-.popover__who {
-  display: grid;
-  padding: 8px 12px 12px;
-}
-
-.popover__who small {
-  color: var(--c-text-faint);
-  overflow-wrap: anywhere;
-}
-
-a.popover__who {
-  margin-bottom: 4px;
-  border-radius: 10px;
-  transition: background-color 0.2s;
-}
-
-a.popover__who:hover,
-a.popover__who:focus-visible {
-  background: var(--c-surface-2);
-}
-
-.popover__who .popover__who-link {
-  margin-top: 4px;
-  color: var(--c-red);
-}
-
-.menu-link--button {
-  width: 100%;
-  border: 0;
-  background: none;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-/* Narrowest phones: brand, search and three buttons must still fit 320px. */
-@media (max-width: 360px) {
-  .topbar {
-    gap: 6px;
-    padding: 0 10px;
   }
 }

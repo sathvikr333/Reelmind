@@ -9,7 +9,7 @@
   align-items: center;
   gap: 18px;
   background:
-    radial-gradient(100% 140% at 0% 0%, rgba(255, 49, 85, 0.12), transparent 60%),
+    radial-gradient(100% 140% at 0% 0%, color-mix(in srgb, var(--c-red-fill) 12%, transparent), transparent 60%),
     var(--c-surface-1);
 }
 
@@ -58,7 +58,7 @@
   max-width: 760px;
   margin-bottom: 18px;
   padding: 18px 22px;
-  border: 1px solid rgba(255, 49, 85, 0.4);
+  border: 1px solid color-mix(in srgb, var(--c-red-fill) 40%, transparent);
   border-radius: 14px;
   background: linear-gradient(135deg, var(--c-red-soft), transparent 70%), var(--c-surface-1);
 }
@@ -73,10 +73,8 @@
   text-decoration: underline;
 }
 
-.profile__error {
+.profile__problem:not(:empty) {
   margin-top: 12px;
-  color: var(--c-red);
-  font-size: 0.88rem;
 }
 
 .profile__hint {
