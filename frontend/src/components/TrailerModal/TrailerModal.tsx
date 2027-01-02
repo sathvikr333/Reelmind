@@ -15,7 +15,7 @@ export function TrailerModal({ movie, onClose }: TrailerModalProps) {
   return (
     <Modal open={movie !== null} onClose={onClose} label={movie ? `${movie.title} trailer` : 'Trailer'}>
       {movie && (
-        <figure className="trailer">
+        <figure className="trailer on-image">
           <div className="trailer__frame">
             <iframe
               src={`https://www.youtube-nocookie.com/embed/${movie.trailerKey}?autoplay=${autoplay}&rel=0&modestbranding=1`}

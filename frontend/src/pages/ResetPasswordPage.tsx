@@ -2,20 +2,21 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { requestPasswordReset, resetPassword } from '../api/account';
 import { ApiError, refreshSession, SESSION_HINT } from '../api/client';
-import { getFeatures } from '../api/settings';
 import { useLinkToken } from '../components/Auth/linkToken';
 import { PasswordField } from '../components/Auth/PasswordField';
 import { ErrorState } from '../components/ErrorState/ErrorState';
 import { WakingNotice } from '../components/ErrorState/WakingNotice';
+import { Field, FormMessage } from '../components/Field/Field';
 import { PageHeader } from '../components/PageHeader/PageHeader';
 import { useAuth } from '../context/authContext';
-import { useAsync } from '../hooks/useAsync';
+import { useFeatures } from '../context/featuresContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useFormErrors } from '../hooks/useFormErrors';
+import { explainError } from '../utils/explainError';
+import * as rules from '../utils/rules';
 import '../components/Auth/Auth.css';
 import '../components/Auth/LinkPages.css';
-
-const sentence = (e: unknown, otherwise: string) =>
-  e instanceof ApiError && typeof e.detail === 'string' ? e.detail : otherwise;
+import { storage } from '../utils/storage';
 
 /* With #token= (from the email): choose a new password. Without: ask for the email. */
 export function ResetPasswordPage() {
@@ -55,34 +56,32 @@ function Outcome({ children }: { children: string }) {
 }
 
 function AskForLink({ focusField }: { focusField: boolean }) {
-  const features = useAsync(getFeatures, []);
+  const { features, status, reload } = useFeatures();
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  const errors = useFormErrors({ email: rules.email(email) });
   const field = useRef<HTMLInputElement>(null);
-  const ready = features.status === 'success';
+  const ready = status === 'success';
   useEffect(() => {
     if (ready && focusField) field.current?.focus();
   }, [ready, focusField]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError('Enter a valid email address.');
-    setError('');
+    if (busy || !errors.check()) return;
     setBusy(true);
     try {
       await requestPasswordReset(email.trim());
       setSent(true);
     } catch (e) {
-      setError(sentence(e, 'Couldn’t send the request. Please try again.'));
+      errors.fail(e, explainError(e, { email: { field: 'email', text: rules.EMAIL_RULE } }));
     } finally {
       setBusy(false);
     }
   }
 
-  if (features.status === 'loading') {
+  if (status === 'loading') {
     return (
       <div className="card-panel">
         <p>Loading…</p>
@@ -90,8 +89,8 @@ function AskForLink({ focusField }: { focusField: boolean }) {
       </div>
     );
   }
-  if (features.status === 'error') return <ErrorState message="Couldn’t reach the server." onRetry={features.reload} />;
-  if (!features.data.email) {
+  if (status === 'error') return <ErrorState message="Couldn’t reach the server." onRetry={reload} />;
+  if (!features.email) {
     return (
       <div className="card-panel">
         <p>Resetting a password by email isn’t available on this server.</p>
@@ -106,24 +105,21 @@ function AskForLink({ focusField }: { focusField: boolean }) {
     );
   }
   return (
-    <form className="card-panel" onSubmit={submit} noValidate>
-      <label className="field">
-        <span>Your account’s email address</span>
-        <input
-          ref={field}
-          type="email"
-          autoComplete="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? 'reset-email-error' : undefined}
-        />
-      </label>
-      {error && (
-        <p className="form-error" id="reset-email-error" role="alert">
-          {error}
-        </p>
-      )}
+    <form className="card-panel" ref={errors.form} onSubmit={submit} noValidate>
+      <Field
+        label="Your account’s email address"
+        type="email"
+        autoComplete="email"
+        inputRef={field}
+        value={email}
+        onChange={(value) => {
+          setEmail(value);
+          errors.changed('email');
+        }}
+        onLeave={() => errors.leave('email', email)}
+        error={errors.errorOf('email')}
+      />
+      <FormMessage message={errors.message} reference={errors.reference} />
       <button type="submit" className="btn btn--primary" aria-disabled={busy || undefined}>
         {busy ? 'Sending…' : 'Send reset link'}
       </button>
@@ -136,28 +132,22 @@ function NewPassword({ token, onBadLink }: { token: string; onBadLink: () => voi
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [busy, setBusy] = useState(false);
-  // `field` says which input the message belongs to; none = the whole form.
-  const [problem, setProblem] = useState<{ field?: 'password' | 'again'; message: string }>({ message: '' });
   const [expired, setExpired] = useState(false);
   const [done, setDone] = useState(false);
+  const errors = useFormErrors({ password: rules.newPassword(password), again: rules.sameAs(again, password) });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
-    if (password.length < 8 || password.length > 128) {
-      return setProblem({ field: 'password', message: 'Use between 8 and 128 characters.' });
-    }
-    if (password !== again) return setProblem({ field: 'again', message: 'The two passwords don’t match.' });
-    setProblem({ message: '' });
+    if (busy || !errors.check()) return;
     setBusy(true);
     try {
       await resetPassword(token, password);
       setDone(true);
       // Every session of that account just ended: find out if this was one.
-      if (localStorage.getItem(SESSION_HINT)) void refreshSession();
+      if (storage.get(SESSION_HINT)) void refreshSession();
     } catch (e) {
       setExpired(e instanceof ApiError && e.code === 'bad_link');
-      setProblem({ message: sentence(e, 'Couldn’t change the password. Please try again.') });
+      errors.fail(e, explainError(e, { new_password: { field: 'password', text: rules.PASSWORD_RULE } }));
     } finally {
       setBusy(false);
     }
@@ -177,27 +167,28 @@ function NewPassword({ token, onBadLink }: { token: string; onBadLink: () => voi
     );
   }
   return (
-    <form className="card-panel link-page__form" onSubmit={submit} noValidate>
+    <form className="card-panel link-page__form" ref={errors.form} onSubmit={submit} noValidate>
       <PasswordField
         label="New password"
         value={password}
-        onChange={setPassword}
+        onChange={(value) => {
+          setPassword(value);
+          errors.changed('password');
+        }}
+        onLeave={() => errors.leave('password', password)}
         autoComplete="new-password"
         hint="At least 8 characters."
-        error={problem.field === 'password' ? problem.message : undefined}
+        error={errors.errorOf('password')}
       />
       <PasswordField
         label="New password again"
         value={again}
         onChange={setAgain}
+        onLeave={() => errors.leave('again', again)}
         autoComplete="new-password"
-        error={problem.field === 'again' ? problem.message : undefined}
+        error={errors.errorOf('again')}
       />
-      {!problem.field && problem.message && (
-        <p className="form-error" role="alert">
-          {problem.message}
-        </p>
-      )}
+      <FormMessage message={errors.message} reference={errors.reference} />
       {expired ? (
         <button type="button" className="btn btn--ghost" onClick={onBadLink}>
           Ask for a new link

@@ -19,16 +19,23 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import ratelimit, sessions
+from app import emails, flags, jobs, ratelimit, rls, sessions, two_factor
 from app.database import get_db
 from app.deps import get_current_user
 from app.errors import ApiError
 from app.models import RefreshToken, User
 from app.observability import security_event
-from app.schemas import AuthOut, LoginIn, RegisterIn, UserOut
-from app.security import hash_password, hash_token, needs_rehash, verify_password
+from app.schemas import AuthOut, LoginIn, RegisterIn, TwoFactorLogin, TwoFactorRequired, UserOut
+from app.security import (
+    create_two_factor_ticket,
+    decode_two_factor_ticket,
+    hash_password,
+    hash_token,
+    needs_rehash,
+    verify_password,
+)
 
-router = APIRouter(tags=["auth"])
+router = APIRouter(tags=["auth"], dependencies=[Depends(rls.trusted)])
 
 # Two tabs that reload at the same moment both send the same refresh token.
 # The second arrives just after the first used it up. Within this window
@@ -53,10 +60,17 @@ SIGN_INS = ratelimit.Limit("login_ok:user", 30, WINDOW)
 # A page renews its session on every reload and every 15 minutes. Each time
 # leaves a row behind, so there is a limit no person reaches.
 REFRESHES = ratelimit.Limit("refresh:user", 1000, 24 * 60 * 60)
+# Right passwords that still need a code, per account and address.
+TICKETS = ratelimit.Limit("two_factor_ticket:user_ip", 30, WINDOW)
 REGISTER_LIMIT = ratelimit.Limit("register:ip", 20, 60 * 60)  # sign-ups per IP per hour
 
 
-@router.post("/auth/register", response_model=AuthOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/auth/register",
+    response_model=AuthOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(flags.require("sign_up"))],
+)
 def register(body: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)):
     """Create an account and sign it in."""
     ratelimit.enforce(db, REGISTER_LIMIT, ratelimit.client_ip(request))  # failed attempts count too
@@ -85,7 +99,7 @@ def take_back(db: Session, counted) -> None:
         ratelimit.refund(db, limit, subject)
 
 
-@router.post("/auth/login", response_model=AuthOut)
+@router.post("/auth/login", response_model=AuthOut | TwoFactorRequired)
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     ip = ratelimit.client_ip(request)
     # Each attempt is counted BEFORE the password check and taken back if it
@@ -140,10 +154,76 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     if stronger:
         user.password_hash = stronger
     take_back(db, counted)
-    # Counted with the account locked, so many at once can't all slip past.
-    if ratelimit.hit(db, SIGN_INS, str(user.id)) > SIGN_INS.max_hits:
+    # Asked with the account locked, so 2FA can't be switched on in between.
+    if two_factor.is_enabled(db, user.id):
+        # No session, cookie or access token until the code is right too. And
+        # not a sign-in yet: somebody with only the password must not be able
+        # to use up the owner's.
+        if ratelimit.hit(db, TICKETS, f"{user.id}|{ip}") > TICKETS.max_hits:
+            db.commit()
+            raise ratelimit.too_many(TICKETS)
+        ticket = create_two_factor_ticket(user.id, user.token_version)
+        db.commit()
+        response.headers["Cache-Control"] = "no-store"
+        return TwoFactorRequired(ticket=ticket)
+    count_sign_in(db, user.id)
+    return sessions.start(db, user, response, request.headers.get("user-agent"))
+
+
+def count_sign_in(db: Session, user_id: int) -> None:
+    """The caller holds the account's lock, so many at once can't slip past."""
+    if ratelimit.hit(db, SIGN_INS, str(user_id)) > SIGN_INS.max_hits:
         db.commit()
         raise ratelimit.too_many(SIGN_INS)
+
+
+def sign_in_again() -> ApiError:
+    return ApiError(status.HTTP_401_UNAUTHORIZED, "That took too long. Please log in again.", "sign_in_again")
+
+
+@router.post("/auth/login/two-factor", response_model=AuthOut)
+def login_two_factor(body: TwoFactorLogin, request: Request, response: Response, db: Session = Depends(get_db)):
+    """The second step: the ticket from /auth/login and a code from the
+    authenticator app, or a recovery code."""
+    claims = decode_two_factor_ticket(body.ticket)
+    if claims is None:
+        raise sign_in_again()
+    user_id, version = claims
+    # A dead ticket stops here, before it can use up anyone's attempts.
+    if db.scalar(select(User.id).where(User.id == user_id, User.token_version == version)) is None:
+        raise sign_in_again()
+    ip = ratelimit.client_ip(request)
+    # Counted before the check, like passwords.
+    counted = two_factor.tries(user_id, body.code, ip)
+    try:
+        ratelimit.enforce_all(db, counted)
+    except HTTPException:
+        security_event("two_factor_blocked", user_id=user_id, ip=ip)
+        raise
+
+    user = sessions.lock_user(db, user_id)
+    if user is None or user.token_version != version or not two_factor.is_enabled(db, user_id):
+        take_back(db, counted)
+        db.commit()
+        raise sign_in_again()
+    try:
+        correct = two_factor.use_code(db, user_id, body.code)
+    except ApiError:  # no key: the code was never looked at
+        take_back(db, counted)
+        db.commit()
+        raise
+    if not correct:
+        # Whoever got this far knows the password: the owner should hear of it.
+        # Only a counted try can reach the number, so this is one email a day.
+        day = (two_factor.CODE_DAY, str(user_id))
+        if day in counted and ratelimit.count(db, *day) == two_factor.WARN_AT:
+            emails.tell_owner(db, user, "guessing")
+        db.commit()
+        jobs.kick()  # an error answer runs no background tasks
+        security_event("two_factor_failed", user_id=user_id, ip=ip)
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "That code isn't right.", "wrong_code")
+    take_back(db, counted)  # our own successes must not lock us out
+    count_sign_in(db, user_id)
     return sessions.start(db, user, response, request.headers.get("user-agent"))
 
 

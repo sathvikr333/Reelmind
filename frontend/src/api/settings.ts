@@ -10,7 +10,23 @@ const toCamel = (dto: Json) =>
 const toSnake = (value: object) =>
   Object.fromEntries(Object.entries(value).map(([k, v]) => [k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), v]));
 
-export const getFeatures = () => apiGet<Features>('/features');
+/** What counts until the server has said otherwise: everything is there. A
+    feature that is off is refused by the server anyway. */
+export const ALL_FEATURES: Features = {
+  email: true,
+  avatars: true,
+  twoFactor: true,
+  signUp: true,
+  groups: true,
+  reviews: true,
+  environment: 'production',
+};
+
+/** Ask useFeatures() instead: it shares one answer with the whole site. */
+export const getFeatures = async (): Promise<Features> => ({
+  ...ALL_FEATURES,
+  ...toCamel(await apiGet<Json>('/features')),
+});
 
 export interface Settings {
   privacy: PrivacySettings;

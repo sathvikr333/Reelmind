@@ -32,7 +32,7 @@ describe('groups page', () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    renderApp(<GroupsPage tab="invitations" />);
+    renderApp(<GroupsPage tab="invitations" />, { toasts: true });
     await userEvent.click(await screen.findByRole('button', { name: 'Accept invitation to Group 3' }));
     await screen.findByText('You joined Group 3.');
     await userEvent.click(screen.getByRole('button', { name: 'Decline invitation to Group 4' }));

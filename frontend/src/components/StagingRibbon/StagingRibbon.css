@@ -1,0 +1,17 @@
+/* In the middle at the top, and clicks go through it: it never blocks a button. */
+.staging-ribbon {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  z-index: var(--z-grain);
+  margin: 0;
+  padding: 2px 14px 3px;
+  border-radius: 0 0 var(--radius-m) var(--radius-m);
+  background: var(--c-gold-fill);
+  color: var(--c-on-accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}

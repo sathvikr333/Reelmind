@@ -4,6 +4,8 @@ import { usePaged } from '../../hooks/usePaged';
 import type { GroupEvent } from '../../types/social';
 import { ErrorState } from '../ErrorState/ErrorState';
 import { ShowMore } from '../ShowMore/ShowMore';
+import { Loading } from '../Skeleton/Skeleton';
+import { GroupFeedSkeleton } from './GroupSkeletons';
 
 const when = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -39,9 +41,9 @@ export function GroupActivity({ groupId }: { groupId: number }) {
     <section>
       <h2 className="group-section__title">Activity</h2>
       {paged.status === 'loading' && (
-        <p className="note" role="status">
-          Loading activity…
-        </p>
+        <Loading what="activity">
+          <GroupFeedSkeleton />
+        </Loading>
       )}
       {paged.status === 'error' && <ErrorState message="Could not load the activity." onRetry={paged.reload} />}
       {paged.status === 'success' && (

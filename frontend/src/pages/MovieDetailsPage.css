@@ -2,6 +2,7 @@
   position: relative;
   isolation: isolate;
   min-height: clamp(560px, 82vh, 860px);
+  background: var(--c-scrim);
   overflow: hidden;
 }
 
@@ -35,15 +36,15 @@
   inset: 0;
   z-index: -2;
   background:
-    linear-gradient(90deg, rgba(5, 5, 5, 0.95) 0%, rgba(5, 5, 5, 0.7) 40%, rgba(5, 5, 5, 0.25) 100%),
-    linear-gradient(0deg, var(--c-black) 3%, rgba(5, 5, 5, 0.5) 30%, transparent 60%);
+    linear-gradient(90deg, color-mix(in srgb, var(--c-scrim) 95%, transparent) 0%, color-mix(in srgb, var(--c-scrim) 70%, transparent) 40%, color-mix(in srgb, var(--c-scrim) 25%, transparent) 100%),
+    linear-gradient(0deg, var(--c-scrim) 3%, color-mix(in srgb, var(--c-scrim) 50%, transparent) 30%, transparent 60%);
 }
 
 .details__light {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: radial-gradient(40% 55% at 22% 55%, rgba(255, 49, 85, 0.2), transparent 70%);
+  background: radial-gradient(40% 55% at 22% 55%, color-mix(in srgb, var(--c-red-fill) 20%, transparent), transparent 70%);
   mix-blend-mode: screen;
   pointer-events: none;
 }
@@ -94,23 +95,23 @@
   object-fit: cover;
   border-radius: var(--radius-m);
   box-shadow:
-    0 0 0 1px rgba(242, 238, 232, 0.12),
-    0 50px 90px -25px rgba(0, 0, 0, 0.95);
+    0 0 0 1px color-mix(in srgb, var(--c-text) 12%, transparent),
+    0 50px 90px -25px color-mix(in srgb, var(--c-shadow) 95%, transparent);
 }
 
 /* Same frame as a real poster when the film has none. */
 .details__poster .poster-fallback {
   border-radius: var(--radius-m);
   box-shadow:
-    0 0 0 1px rgba(242, 238, 232, 0.12),
-    0 50px 90px -25px rgba(0, 0, 0, 0.95);
+    0 0 0 1px color-mix(in srgb, var(--c-text) 12%, transparent),
+    0 50px 90px -25px color-mix(in srgb, var(--c-shadow) 95%, transparent);
 }
 
 .details__poster-glow {
   position: absolute;
   inset: 12%;
   border-radius: 50%;
-  background: var(--c-red);
+  background: var(--c-red-fill);
   filter: blur(60px);
   opacity: 0.35;
 }
@@ -145,7 +146,7 @@
 .details__logline {
   max-width: 50ch;
   font-size: clamp(1rem, 1.3vw, 1.2rem);
-  color: rgba(242, 238, 232, 0.85);
+  color: color-mix(in srgb, var(--c-text) 85%, transparent);
 }
 
 .details__meta {
@@ -233,7 +234,7 @@
 
 .details__overview p {
   max-width: 62ch;
-  color: rgba(242, 238, 232, 0.82);
+  color: color-mix(in srgb, var(--c-text) 82%, transparent);
   font-size: 1.05rem;
 }
 
@@ -278,11 +279,11 @@
   border: 1px solid var(--c-line-strong);
   border-radius: 16px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.01)),
+    linear-gradient(180deg, color-mix(in srgb, var(--c-light) 5%, transparent), color-mix(in srgb, var(--c-light) 1%, transparent)),
     var(--c-surface-1);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 30px 60px -36px rgba(0, 0, 0, 0.9);
+    inset 0 1px 0 color-mix(in srgb, var(--c-light) 8%, transparent),
+    0 30px 60px -36px color-mix(in srgb, var(--c-shadow) 90%, transparent);
 }
 
 .facts dl {
@@ -327,7 +328,7 @@
   }
 
   .details__shade {
-    background: linear-gradient(0deg, var(--c-black) 6%, rgba(5, 5, 5, 0.72) 50%, rgba(5, 5, 5, 0.4) 100%);
+    background: linear-gradient(0deg, var(--c-scrim) 6%, color-mix(in srgb, var(--c-scrim) 72%, transparent) 50%, color-mix(in srgb, var(--c-scrim) 40%, transparent) 100%);
   }
 
   .details__columns {
@@ -355,6 +356,15 @@
     padding-inline: 10px;
     font-size: 0.86rem;
     white-space: nowrap;
+  }
+
+  /* The smallest phones: the icon and "Add to watchlist" side by side. */
+  @media (max-width: 360px) {
+    .details__actions .btn {
+      gap: 6px;
+      padding-inline: 6px;
+      font-size: 0.8rem;
+    }
   }
 
   .details__actions .btn--primary {

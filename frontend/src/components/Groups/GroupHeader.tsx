@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { declineInvitation, joinGroup, leaveGroup } from '../../api/groups';
 import { backdropUrl } from '../../api/images';
 import { ApiError } from '../../api/client';
+import { useToast } from '../../context/toastContext';
 import type { Group } from '../../types/social';
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import { errorText } from './errorText';
@@ -20,9 +21,12 @@ export function GroupHeader({ group, onChange }: GroupHeaderProps) {
   const [heading, focusHeading] = useFocusTarget();
   const [busy, setBusy] = useState<'join' | 'decline' | null>(null);
   const [error, setError] = useState('');
-  const [said, setSaid] = useState('');
+  const toast = useToast();
   const [leaving, setLeaving] = useState(false);
   const [ownerHelp, setOwnerHelp] = useState(false);
+
+  // A message, because some of these send you to another page.
+  const say = (text: string) => toast.show({ kind: 'success', key: `group:${group.id}`, text });
 
   async function join() {
     if (busy) return;
@@ -30,7 +34,7 @@ export function GroupHeader({ group, onChange }: GroupHeaderProps) {
     setError('');
     try {
       onChange(await joinGroup(group.id));
-      setSaid(`You joined ${group.name}.`);
+      say(`You joined ${group.name}.`);
       focusHeading();
     } catch (e) {
       setError(errorText(e, 'Could not join. Please try again.'));
@@ -45,10 +49,10 @@ export function GroupHeader({ group, onChange }: GroupHeaderProps) {
     setError('');
     try {
       await declineInvitation(group.id);
+      say(`Invitation to ${group.name} declined.`);
       if (group.visibility === 'private') navigate('/groups/invitations');
       else {
         onChange({ ...group, invited: false });
-        setSaid('Invitation declined.');
         focusHeading();
       }
     } catch (e) {
@@ -70,19 +74,19 @@ export function GroupHeader({ group, onChange }: GroupHeaderProps) {
       }
       throw e;
     }
+    say(`You left ${group.name}.`);
     // A private group is gone for you; a public one stays readable.
     if (group.visibility === 'private') navigate('/groups');
     else {
       onChange({ ...group, myRole: null, invited: false, memberCount: group.memberCount - 1 });
       navigate(`/groups/${group.id}`);
-      setSaid(`You left ${group.name}.`);
       focusHeading();
     }
   }
 
   return (
     <header className="group-hero">
-      <GroupCover name={group.name} src={backdropUrl(group.coverPath, 'w1280')} />
+      <GroupCover name={group.name} src={backdropUrl(group.coverPath, 'w1280')} hero />
       <div className="group-hero__text">
         <p className="group-hero__eyebrow">{group.visibility === 'public' ? 'Public group' : 'Private group'}</p>
         <h1 ref={heading} tabIndex={-1} className="group-hero__name">
@@ -124,9 +128,6 @@ export function GroupHeader({ group, onChange }: GroupHeaderProps) {
             </p>
           </div>
         )}
-        <p className="group-hero__said" role="status">
-          {said}
-        </p>
         {error && (
           <p className="form-error" role="alert">
             {error}

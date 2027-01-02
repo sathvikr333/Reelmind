@@ -15,7 +15,7 @@
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: transparent;
-  -webkit-text-stroke: 1px rgba(242, 238, 232, 0.16);
+  -webkit-text-stroke: 1px color-mix(in srgb, var(--c-text) 16%, transparent);
   white-space: nowrap;
   animation: marquee 50s linear infinite;
 }

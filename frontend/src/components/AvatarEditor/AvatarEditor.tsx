@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { ApiError } from '../../api/client';
-import { AVATAR_MAX_BYTES, AVATAR_TYPES, getFeatures, removeAvatar, uploadAvatar } from '../../api/settings';
+import { AVATAR_MAX_BYTES, AVATAR_TYPES, removeAvatar, uploadAvatar } from '../../api/settings';
 import { useAuth } from '../../context/authContext';
-import { useAsync } from '../../hooks/useAsync';
+import { useFeatures } from '../../context/featuresContext';
 import { Avatar } from '../Avatar/Avatar';
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import { ErrorState } from '../ErrorState/ErrorState';
@@ -19,7 +19,7 @@ function fileProblem(file: File): string {
 
 export function AvatarEditor() {
   const { user, updateUser } = useAuth();
-  const features = useAsync(getFeatures, []);
+  const { features, status, reload } = useFeatures();
   const [image, setImage] = useState<ImageBitmap | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -41,7 +41,7 @@ export function AvatarEditor() {
   useEffect(() => () => image?.close(), [image]);
 
   if (!user) return null;
-  const uploads = features.status === 'success' && features.data.avatars;
+  const uploads = status === 'success' && features.avatars;
 
   async function choose(file: File | undefined) {
     if (!file) return;
@@ -97,7 +97,7 @@ export function AvatarEditor() {
       onDragLeave={() => setOver(false)}
       onDrop={drop}
     >
-      <Avatar name={user.displayName || user.name} src={user.avatarUrl} size={96} className="avatar-editor__picture" />
+      <Avatar name={user.displayName || user.name} src={user.avatarUrl} size={96} className="avatar-editor__picture" eager />
       <div className="avatar-editor__main">
         <h2 id="photo-title" className="avatar-editor__title">
           Profile photo
@@ -105,11 +105,11 @@ export function AvatarEditor() {
         <p className="avatar-editor__hint">
           {uploads ? 'JPEG, PNG or WebP, up to 5 MB. You can also drop a file here.' : 'Shown on your profile and reviews.'}
         </p>
-        {features.status === 'loading' && <p className="avatar-editor__hint">Checking photo uploads…</p>}
-        {features.status === 'error' && (
-          <ErrorState message="Couldn’t check whether photo uploads are available." onRetry={features.reload} />
+        {status === 'loading' && <p className="avatar-editor__hint">Checking photo uploads…</p>}
+        {status === 'error' && (
+          <ErrorState message="Couldn’t check whether photo uploads are available." onRetry={reload} />
         )}
-        {features.status === 'success' && !features.data.avatars && (
+        {status === 'success' && !features.avatars && (
           <p className="avatar-editor__hint">Photo uploads aren’t set up on this server.</p>
         )}
         <div className="avatar-editor__actions">

@@ -1,45 +1,72 @@
-.person__back {
+/*
+  An actor's page. Classes start with "actor__", not "person__": that name
+  belongs to the member rows (PersonRow.css). A page's CSS stays loaded after
+  you leave it, so when both used .person this page lost its padding and its
+  film grid shrank, but only if you had visited Connections or a profile first.
+*/
+.actor__back {
+  margin-left: -12px; /* its text, not its padding, lines up with the page */
   height: auto;
   min-height: 44px;
   max-width: 100%;
   white-space: normal; /* a long film title wraps */
+  overflow-wrap: anywhere;
   text-align: left;
 }
 
 /* This arrow points back, so it shouldn't slide forward on hover. */
-.person__back:hover svg {
+.actor__back:hover svg {
   transform: translateX(-4px);
 }
 
-.person__head {
-  display: grid;
-  grid-template-columns: clamp(180px, 26vw, 300px) minmax(0, 1fr);
-  gap: clamp(24px, 4vw, 64px);
-  align-items: start;
-  margin: var(--space-5) 0 var(--space-7);
+.actor__back svg {
+  flex: none;
 }
 
-.person__photo.film-grid__skeleton {
+/* The photo stands beside the name AND the text under it. */
+.actor__head {
+  display: grid;
+  grid-template-areas:
+    'photo title'
+    'photo info';
+  grid-template-columns: clamp(180px, 22vw, 290px) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  column-gap: clamp(24px, 4vw, 64px);
+  align-items: start;
+  margin: var(--space-4) 0 var(--space-7);
+}
+
+.actor__photo {
+  grid-area: photo;
+}
+
+.actor__photo.film-grid__skeleton {
   width: 100%;
 }
 
-.person__photo .actor-photo {
-  border-radius: 12px;
+.actor__photo .actor-photo {
+  border-radius: var(--radius-panel);
   box-shadow:
     0 0 0 1px var(--c-line-strong),
-    0 40px 60px -28px #000,
+    0 40px 60px -28px var(--c-shadow),
     0 0 80px -30px var(--c-red-glow);
 }
 
-.person__photo .avatar {
-  font-size: clamp(4rem, 9vw, 7rem);
+.actor__photo .avatar {
+  font-size: clamp(2.4rem, 9vw, 7rem);
 }
 
-.person__info {
+.actor__title {
+  grid-area: title;
   min-width: 0;
 }
 
-.person__eyebrow {
+.actor__info {
+  grid-area: info;
+  min-width: 0;
+}
+
+.actor__eyebrow {
   color: var(--c-red);
   font-size: 0.78rem;
   font-weight: 600;
@@ -47,10 +74,10 @@
   text-transform: uppercase;
 }
 
-.person__name {
+.actor__name {
   margin: 6px 0 var(--space-5);
   font-family: var(--font-display);
-  font-size: clamp(2.6rem, 5.2vw, 5rem);
+  font-size: clamp(2.2rem, 5.2vw, 5rem);
   font-weight: 400;
   line-height: 0.95;
   text-transform: uppercase;
@@ -58,16 +85,22 @@
   overflow-wrap: anywhere;
 }
 
-.person__facts {
+.actor__name-skeleton.film-grid__skeleton {
+  width: min(100%, 420px);
+  height: clamp(2.2rem, 5.2vw, 5rem);
+  aspect-ratio: auto;
+}
+
+.actor__facts {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-6);
-  margin: 0 0 var(--space-6);
+  margin: 0 0 var(--space-5);
   padding-block: var(--space-4);
   border-block: 1px solid var(--c-line);
 }
 
-.person__facts dt {
+.actor__facts dt {
   margin-bottom: 2px;
   color: var(--c-text-faint);
   font-size: 0.7rem;
@@ -76,12 +109,16 @@
   text-transform: uppercase;
 }
 
-.person__facts dd {
+.actor__facts dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-.person__h2 {
+.actor__h2 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: baseline;
   margin-bottom: 14px;
   font-family: var(--font-display);
   font-size: clamp(1.9rem, 2.7vw, 2.7rem);
@@ -90,8 +127,7 @@
   text-transform: uppercase;
 }
 
-.person__count {
-  margin-left: var(--space-2);
+.actor__count {
   color: var(--c-text-muted);
   font-family: var(--font-body);
   font-size: 1rem;
@@ -99,26 +135,27 @@
   text-transform: none;
 }
 
-.person__bio {
-  max-width: 68ch;
-  color: rgba(242, 238, 232, 0.82);
+.actor__bio {
+  max-width: 72ch;
+  color: color-mix(in srgb, var(--c-text) 82%, transparent);
+  line-height: 1.65;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
-.person__bio.is-clamped {
+.actor__bio.is-clamped {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 6;
 }
 
-.person__more {
+.actor__more {
   min-height: 44px;
-  margin-left: -6px;
+  margin-left: -12px; /* the text, not its padding, lines up with the biography */
 }
 
-.person__film {
+.actor__film {
   min-width: 0;
 }
 
@@ -127,27 +164,47 @@
   pointer-events: none;
 }
 
-.person__role {
+/* Two lines at most: "Himself / Narrator / ..." must not make a tall row. */
+.actor__role {
+  display: -webkit-box;
+  overflow: hidden;
   margin-top: 2px;
   padding-inline: 2px;
   color: var(--c-text-faint);
   font-size: 0.8rem;
   line-height: 1.35;
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-.person__note {
+.actor__note {
   color: var(--c-text-muted);
 }
 
+/* Phones: a small photo beside the name, and the text below both at the
+   full width, so the films start much earlier. */
 @media (max-width: 600px) {
-  .person__head {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-5);
+  .actor__head {
+    grid-template-areas:
+      'photo title'
+      'info info';
+    grid-template-columns: clamp(104px, 32vw, 150px) minmax(0, 1fr);
+    grid-template-rows: auto;
+    gap: var(--space-5) var(--space-4);
+    margin-bottom: var(--space-6);
   }
 
-  .person__photo,
-  .person__photo.film-grid__skeleton {
-    width: min(60%, 220px);
+  .actor__title {
+    align-self: end;
+  }
+
+  .actor__name {
+    margin-bottom: 0;
+    font-size: clamp(2rem, 10.5vw, 3.2rem);
+  }
+
+  .actor__facts {
+    gap: var(--space-3) var(--space-5);
   }
 }

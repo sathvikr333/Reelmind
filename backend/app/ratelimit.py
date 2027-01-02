@@ -99,6 +99,12 @@ def enforce(db: Session, limit: Limit, subject: str | int) -> None:
         raise too_many(limit)
 
 
+def enforce_all(db: Session, counted: list[tuple[Limit, str]]) -> None:
+    """The same for several limits, stopping at the first that is full."""
+    for limit, subject in counted:
+        enforce(db, limit, subject)
+
+
 def too_many(limit: Limit) -> HTTPException:
     """429 Too Many Requests, with Retry-After so clients know when to retry."""
     return HTTPException(

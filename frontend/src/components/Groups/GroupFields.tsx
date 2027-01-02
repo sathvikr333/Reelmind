@@ -1,8 +1,11 @@
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { GROUP_DESCRIPTION_MAX, GROUP_NAME_MAX, type GroupFields as Fields } from '../../api/groups';
 import { backdropUrl, posterUrl } from '../../api/images';
 import type { Movie } from '../../types/movie';
 import type { GroupVisibility } from '../../types/social';
+import type { useFormErrors } from '../../hooks/useFormErrors';
+import { Field } from '../Field/Field';
+import type { GroupFieldName } from './groupRules';
 import { FilmPicker } from '../FilmPicker/FilmPicker';
 
 interface GroupFieldsProps {
@@ -12,8 +15,7 @@ interface GroupFieldsProps {
   canChangeVisibility?: boolean;
   /** The cover picture the group has now. */
   coverPath?: string | null;
-  /** Why the name was refused; shown until something is typed. */
-  nameError?: string;
+  errors: ReturnType<typeof useFormErrors<GroupFieldName>>;
 }
 
 const CHOICES: { value: GroupVisibility; label: string; hint: string }[] = [
@@ -30,11 +32,9 @@ const CHOICES: { value: GroupVisibility; label: string; hint: string }[] = [
 ];
 
 /* The inputs shared by "Create a group" and the group's settings. */
-export function GroupFields({ value, onChange, canChangeVisibility = true, coverPath, nameError }: GroupFieldsProps) {
+export function GroupFields({ value, onChange, canChangeVisibility = true, coverPath, errors }: GroupFieldsProps) {
   const [picked, setPicked] = useState<Movie | null>(null);
   const search = useRef<HTMLInputElement>(null);
-  const id = useId();
-  const invalid = nameError && !value.name.trim() ? nameError : '';
   const set = (change: Partial<Fields>) => onChange({ ...value, ...change });
   const preview =
     picked && value.coverMovieId === picked.id
@@ -45,33 +45,30 @@ export function GroupFields({ value, onChange, canChangeVisibility = true, cover
 
   return (
     <>
-      <label className="field">
-        <span id={`${id}-label`}>Name</span>
-        <input
-          type="text"
-          required
-          maxLength={GROUP_NAME_MAX}
-          value={value.name}
-          onChange={(e) => set({ name: e.target.value })}
-          aria-labelledby={`${id}-label`}
-          aria-invalid={invalid ? true : undefined}
-          aria-describedby={invalid ? `${id}-error` : undefined}
-        />
-        {invalid && (
-          <em id={`${id}-error`} role="alert">
-            {invalid}
-          </em>
-        )}
-      </label>
-      <label className="field">
-        <span>Description (optional)</span>
-        <textarea
-          rows={3}
-          maxLength={GROUP_DESCRIPTION_MAX}
-          value={value.description}
-          onChange={(e) => set({ description: e.target.value })}
-        />
-      </label>
+      <Field
+        label="Name"
+        required
+        max={GROUP_NAME_MAX}
+        value={value.name}
+        onChange={(name) => {
+          set({ name });
+          errors.changed('name');
+        }}
+        onLeave={() => errors.leave('name', value.name)}
+        error={errors.errorOf('name')}
+      />
+      <Field
+        label="Description (optional)"
+        rows={3}
+        max={GROUP_DESCRIPTION_MAX}
+        value={value.description}
+        onChange={(description) => {
+          set({ description });
+          errors.changed('description');
+        }}
+        onLeave={() => errors.leave('description', value.description)}
+        error={errors.errorOf('description')}
+      />
       {canChangeVisibility ? (
         <fieldset className="group-choices">
           <legend>Who can find it</legend>

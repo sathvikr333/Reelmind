@@ -280,8 +280,9 @@ def test_a_session_ends_180_days_after_sign_in(client, db):
 
 
 @pytest.fixture
-def storage(tmp_path, client):
+def storage(tmp_path, client, monkeypatch):
     store = LocalStorage(str(tmp_path))
+    monkeypatch.setattr("app.storage._configured", lambda: store)  # what the job queue uses
     app.dependency_overrides[get_storage] = lambda: store
     return store
 

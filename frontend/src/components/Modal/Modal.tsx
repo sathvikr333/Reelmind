@@ -18,14 +18,28 @@ interface ModalProps {
 
 const FOCUSABLE = 'a[href], button, input, select, textarea, iframe, [tabindex]';
 
-/** Wrap Tab from the last control to the first, and Shift+Tab the other way. */
-function keepFocusInside(panel: HTMLElement | null, event: KeyboardEvent) {
-  if (!panel) return;
-  const items = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+const focusable = (box: Element | null) =>
+  [...(box?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter(
     (el) => el.tabIndex >= 0 && !el.hasAttribute('disabled'),
   );
-  const first = items[0];
-  const last = items[items.length - 1];
+
+/** Wrap Tab from the last control to the first, and Shift+Tab the other way.
+    Messages on screen (components/Toast) come after the last control. */
+function keepFocusInside(panel: HTMLElement | null, event: KeyboardEvent) {
+  if (!panel) return;
+  const own = focusable(panel);
+  const messages = focusable(document.querySelector('.toasts'));
+  const active = document.activeElement as HTMLElement;
+  const inMessages = messages.includes(active);
+  if (messages.length && (inMessages || active === (event.shiftKey ? own[0] : own[own.length - 1]))) {
+    const items = [...own, ...messages];
+    const next = items.indexOf(active) + (event.shiftKey ? -1 : 1);
+    event.preventDefault();
+    items[(next + items.length) % items.length].focus();
+    return;
+  }
+  const first = own[0];
+  const last = own[own.length - 1];
   const outside = !panel.contains(document.activeElement);
   if (event.shiftKey ? outside || document.activeElement === first : outside || document.activeElement === last) {
     event.preventDefault();
@@ -63,10 +77,12 @@ export function Modal({ open, onClose, label, describedBy, size = 'wide', childr
 
     document.addEventListener('keydown', onKeyDown);
     document.body.style.overflow = 'hidden';
+    document.body.dataset.dialogOpen = ''; // moves messages out of its way (Toast.css)
 
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = '';
+      delete document.body.dataset.dialogOpen;
     };
   }, [open]);
 

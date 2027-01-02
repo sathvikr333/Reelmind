@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { getGroupFilms, removeGroupFilm, shareFilm, voteOnFilm, type GroupFilmView } from '../../api/groups';
+import { useToast } from '../../context/toastContext';
 import { usePaged } from '../../hooks/usePaged';
 import type { Group, GroupFilm, Vote } from '../../types/social';
 import { latestQueue } from '../../utils/latestQueue';
@@ -7,6 +8,8 @@ import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import { ErrorState } from '../ErrorState/ErrorState';
 import { Icon } from '../Icon';
 import { ShowMore } from '../ShowMore/ShowMore';
+import { Loading } from '../Skeleton/Skeleton';
+import { GroupFilmsSkeleton } from './GroupSkeletons';
 import { AddFilmDialog } from './AddFilm';
 import { errorText } from './errorText';
 import { GroupFilmCard } from './GroupFilmCard';
@@ -24,9 +27,9 @@ function withVote(film: GroupFilm, vote: Vote | null): GroupFilm {
 /* Votes show at once and are sent in order, so the last click wins. A failed
    one falls back to what the server last confirmed. */
 function useVotes(groupId: number) {
+  const toast = useToast();
   const [confirmed, setConfirmed] = useState(new Map<number, Tally>());
   const [wanted, setWanted] = useState(new Map<number, Vote | null>());
-  const [error, setError] = useState('');
   // The last click per film, readable from inside the queue (not for rendering).
   const [latest] = useState(() => new Map<number, Vote | null>());
 
@@ -45,20 +48,18 @@ function useVotes(groupId: number) {
       },
       (movieId) => {
         setWanted((map) => forget(map, movieId));
-        setError('Your vote could not be saved. Please try again.');
+        toast.show({ kind: 'error', text: 'Your vote could not be saved. Please try again.' });
       },
     ),
   );
 
   return {
-    error,
     shown(film: GroupFilm): GroupFilm {
       const movieId = film.film.id;
       const base = { ...film, ...confirmed.get(movieId) };
       return wanted.has(movieId) ? withVote(base, wanted.get(movieId) ?? null) : base;
     },
     vote(movieId: number, value: Vote | null) {
-      setError('');
       latest.set(movieId, value);
       setWanted((map) => new Map(map).set(movieId, value));
       queue.push(movieId, value);
@@ -74,8 +75,7 @@ export function GroupFilms({ group, view }: { group: Group; view: GroupFilmView 
   const [local, setLocal] = useState(new Map<number, GroupFilm | null>());
   const votes = useVotes(group.id);
   const [busy, setBusy] = useState<number | null>(null);
-  const [error, setError] = useState('');
-  const [said, setSaid] = useState('');
+  const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<GroupFilm | null>(null);
   const [heading, focusHeading] = useFocusTarget();
@@ -94,18 +94,19 @@ export function GroupFilms({ group, view }: { group: Group; view: GroupFilmView 
     setLocal((map) => new Map(map).set(film.film.id, film));
   }
 
+  // One message at a time about this list; the newest replaces the last.
+  const say = (kind: 'success' | 'error', text: string) => toast.show({ kind, text, key: `group-films:${group.id}` });
+
   async function move(film: GroupFilm, change: { recommended?: boolean; onWatchlist?: boolean }, done: string) {
     if (busy !== null) return;
     setBusy(film.film.id);
-    setError('');
-    setSaid('');
     try {
       const result = await shareFilm(group.id, film.film.id, change);
       keep(result);
-      setSaid(done);
+      say('success', done);
       if (!belongs(result)) focusHeading(); // the card is leaving this list
     } catch (e) {
-      setError(errorText(e, 'That didn’t work. Please try again.'));
+      say('error', errorText(e, 'That didn’t work. Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -121,18 +122,10 @@ export function GroupFilms({ group, view }: { group: Group; view: GroupFilmView 
           <Icon name="plus" /> Add a film
         </button>
       </div>
-      <p className="visually-hidden" role="status">
-        {said}
-      </p>
-      {(error || votes.error) && (
-        <p className="form-error" role="alert">
-          {error || votes.error}
-        </p>
-      )}
       {paged.status === 'loading' && (
-        <p className="note" role="status">
-          Loading films…
-        </p>
+        <Loading what="films">
+          <GroupFilmsSkeleton />
+        </Loading>
       )}
       {paged.status === 'error' && <ErrorState message="Could not load the films." onRetry={paged.reload} />}
       {paged.status === 'success' && (
@@ -167,7 +160,7 @@ export function GroupFilms({ group, view }: { group: Group; view: GroupFilmView 
         view={view}
         onAdded={(film) => {
           keep(film);
-          setSaid(`Added ${film.film.title}.`);
+          say('success', `Added ${film.film.title}.`);
           setAdding(false);
         }}
       />
@@ -180,7 +173,7 @@ export function GroupFilms({ group, view }: { group: Group; view: GroupFilmView 
           const movieId = removing!.film.id;
           await removeGroupFilm(group.id, movieId);
           setLocal((map) => new Map(map).set(movieId, null));
-          setSaid(`Removed ${removing!.film.title}.`);
+          say('success', `Removed ${removing!.film.title}.`);
           focusHeading();
         }}
       >

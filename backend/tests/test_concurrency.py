@@ -14,17 +14,17 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, func, select, text
 from sqlalchemy.orm import sessionmaker
 
-from app import catalog_fill, security
+from app import catalog_fill, jobs, security
 from app.config import settings
 from app.database import get_db
 from app.errors import ApiError
 from app.main import app
-from app.models import Connection, Group, GroupMember, GroupMovie, User
+from app.models import Connection, DiaryEntry, Group, GroupMember, GroupMovie, Job, User
 from app.tmdb import get_tmdb
 from tests.helpers_tdd import PASSWORD, auth, cheap_hashing, connect, make_user  # noqa: F401
 from tests.test_movies import add_movie
 
-TABLES = "users, movies, groups, rate_limit_hits"
+TABLES = "users, movies, groups, rate_limit_hits, jobs, idempotency_keys"
 
 
 @pytest.fixture(scope="module")
@@ -371,3 +371,44 @@ def test_deleting_an_account_while_someone_posts_in_its_group(real, real_engine,
     )
     assert (shared.status_code, deleted.status_code) == (200, 204), (errors, shared.text, deleted.text)
     assert count(real, User) == 1 and owners(real, group_id) == 1
+
+
+def test_the_same_diary_request_twice_at_once_makes_one_entry(real, setup):
+    alice, film = make_user(setup, "alice"), add_movie(setup)
+    setup.commit()
+    headers = {**auth(alice), "Idempotency-Key": "5f0c6a52-9a51-4df1-9d7c-0f0b52d5a001"}
+    body = {"movie_id": film.id, "watched_on": "2026-12-01"}
+    answers = together(*[lambda c: c.post("/me/diary", json=body, headers=headers)] * 6)
+    assert [a.status_code for a in answers] == [201] * 6
+    assert len({a.json()["id"] for a in answers}) == 1
+    assert count(real, DiaryEntry) == 1
+
+
+def test_two_workers_never_do_the_same_job(real, setup, monkeypatch):
+    done = []
+    monkeypatch.setitem(jobs._handlers, "note", lambda db, payload: (time.sleep(0.01), done.append(payload["n"])))
+    setup.add_all([Job(kind="note", payload={"n": n}) for n in range(20)])
+    setup.commit()
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda _: jobs.run_due(real), range(4)))
+    assert sorted(done) == list(range(20))
+    assert count(real, Job) == 0
+
+
+def test_the_worker_runs_a_job_when_told_and_stops(real, setup, monkeypatch):
+    done = threading.Event()
+    monkeypatch.setitem(jobs._handlers, "note", lambda db, payload: done.set())
+    monkeypatch.setattr(jobs, "run_due", lambda run=jobs.run_due: run(real))
+    monkeypatch.setattr(jobs, "SessionLocal", real)
+    worker = jobs.Worker(lambda db: None)
+    worker.start()
+    try:
+        time.sleep(0.2)  # it has looked, found nothing, and sleeps
+        setup.add(Job(kind="note", payload={}))
+        setup.commit()
+        assert not done.wait(0.2)
+        worker.wake()
+        assert done.wait(5)
+    finally:
+        worker.stop()
+    assert not worker._thread.is_alive()

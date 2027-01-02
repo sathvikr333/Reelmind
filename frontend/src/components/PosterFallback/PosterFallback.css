@@ -9,7 +9,7 @@
   overflow: hidden;
   background:
     radial-gradient(120% 70% at 15% 0%, var(--c-red-soft), transparent 60%),
-    repeating-linear-gradient(90deg, transparent 0 22px, rgba(242, 238, 232, 0.025) 22px 23px),
+    repeating-linear-gradient(90deg, transparent 0 22px, color-mix(in srgb, var(--c-text) 2.5%, transparent) 22px 23px),
     var(--c-surface-2);
   container-type: inline-size;
 }

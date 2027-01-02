@@ -1,0 +1,24 @@
+# Dependabot opens pull requests for updates; CI tests them; a person merges.
+# Small updates come together once a month. New MAJOR versions come one by one,
+# because they need reading. Security fixes don't wait for the schedule (switch
+# on "Dependabot security updates" in the repository's settings).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: monthly }
+    # A release that turns out to be malicious is usually found within days.
+    cooldown: { default-days: 7 }
+    groups:
+      small-updates:
+        update-types: [minor, patch]
+  - package-ecosystem: pip
+    directory: /backend
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      small-updates:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }

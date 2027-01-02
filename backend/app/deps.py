@@ -4,6 +4,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app import rls
 from app.database import get_db
 from app.models import User
 from app.security import decode_access_token
@@ -20,6 +21,8 @@ def get_current_user(
     """Authentication: WHO is calling. Any route that adds
     `user: User = Depends(get_current_user)` is closed to anonymous callers."""
     claims = decode_access_token(credentials.credentials) if credentials else None
+    if claims:
+        rls.act_as(db, claims[0])  # the token is signed: this IS who they say
     user = db.get(User, claims[0]) if claims else None
     # An older version = issued before "log out everywhere" or a password change.
     if user is None or user.token_version != claims[1]:

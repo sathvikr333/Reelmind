@@ -1,11 +1,23 @@
 .results__status {
+  min-height: 1.5em; /* the count arrives later: nothing below may jump */
+  margin-top: var(--space-3);
+  color: var(--c-text-muted);
+}
+
+.results__tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
-  margin-top: var(--space-4);
+  gap: var(--space-3);
+  margin-top: var(--space-3);
   padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--c-line);
-  color: var(--c-text-muted);
+}
+
+/* Part of the page, not floating over it, so you see the films change. */
+.results__filters {
+  padding-block: var(--space-5);
+  border-bottom: 1px solid var(--c-line);
 }
 
 .results__note {

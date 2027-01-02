@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ApiError } from '../api/client';
+import { ApiError, getSessionUserId } from '../api/client';
 import { posterUrl } from '../api/images';
 import { block, getConnections } from '../api/people';
+import { announceActivity, putBack, UndoError } from '../api/undo';
 import {
   deleteDiaryEntry,
   getDiary,
@@ -23,14 +24,18 @@ import { MovieCard } from '../components/MovieCard/MovieCard';
 import { PersonRow } from '../components/PersonRow/PersonRow';
 import { PosterFallback } from '../components/PosterFallback/PosterFallback';
 import { ShowMore } from '../components/ShowMore/ShowMore';
+import { FilmGridSkeleton, Line, Loading, Paragraph, PeopleSkeleton } from '../components/Skeleton/Skeleton';
 import { SpoilerText } from '../components/SpoilerText/SpoilerText';
 import { StarRating } from '../components/StarRating/StarRating';
 import { Tilt } from '../components/Tilt/Tilt';
 import { useAuth } from '../context/authContext';
+import { useToast } from '../context/toastContext';
 import { useWatchlist } from '../context/watchlistContext';
+import { useActivityChange } from '../hooks/useActivityChange';
 import { useAsync } from '../hooks/useAsync';
 import { usePaged } from '../hooks/usePaged';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useUndoToast } from '../hooks/useUndoToast';
 import type { Movie } from '../types/movie';
 import type { Person } from '../types/social';
 import type { DiaryEntry, FilmBrief, Page, Profile, ProfileSection, UserRating, UserReview } from '../types/user';
@@ -125,7 +130,7 @@ function ProfileView({ initial, onBlocked }: { initial: Profile; onBlocked: () =
   const [search, setSearch] = useSearchParams();
   const chosen = search.get('tab');
   const setChosen = (id: ProfileSection) => setSearch({ tab: id }, { replace: true, preventScrollReset: true });
-  const [removed, setRemoved] = useState(0); // diary entries deleted on this page
+  const refreshes = useRef(0);
   const [confirmBlock, setConfirmBlock] = useState(false);
   const name = profile.displayName || profile.username;
   const counts = profile.counts;
@@ -144,7 +149,7 @@ function ProfileView({ initial, onBlocked }: { initial: Profile; onBlocked: () =
   const numbers = (
     [
       ['Films', counts.filmsWatched],
-      ['Diary entries', counts.diaryEntries === null ? null : Math.max(0, counts.diaryEntries - removed)],
+      ['Diary entries', counts.diaryEntries],
       ['Ratings', counts.ratings],
       ['Reviews', counts.reviews],
       ['Watchlist', counts.watchlist],
@@ -153,13 +158,20 @@ function ProfileView({ initial, onBlocked }: { initial: Profile; onBlocked: () =
   ).filter((row): row is readonly [(typeof row)[0], number] => row[1] !== null);
 
   async function refresh() {
+    const mine = ++refreshes.current;
     try {
       const next = await getProfile(profile.username);
-      if (next) setFresh(next);
+      if (next && mine === refreshes.current) setFresh(next);
     } catch {
       /* the button already shows the new state; a reload catches up */
     }
   }
+
+  // A diary entry or review went or came back: the numbers above are the
+  // server's to count (a second watch is an entry, but not another film).
+  useActivityChange(() => {
+    if (isMe) void refresh();
+  });
 
   // Left and right arrows move between tabs, as tab lists do.
   function arrows(event: KeyboardEvent<HTMLDivElement>) {
@@ -181,7 +193,7 @@ function ProfileView({ initial, onBlocked }: { initial: Profile; onBlocked: () =
             animate={{ opacity: 1, rotateY: 0, scale: 1 }}
             transition={{ duration: 0.9, ease: EASE }}
           >
-            <Avatar name={name} src={profile.avatarUrl} size="100%" />
+            <Avatar name={name} src={profile.avatarUrl} size="100%" eager />
           </motion.div>
         </Tilt>
         <motion.div
@@ -293,7 +305,7 @@ function ProfileView({ initial, onBlocked }: { initial: Profile; onBlocked: () =
               </div>
               <div id="profile-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
                 {tab === 'watched' && (
-                  <Diary username={profile.username} isMe={isMe} onRemoved={() => setRemoved((n) => n + 1)} />
+                  <Diary username={profile.username} isMe={isMe} />
                 )}
                 {tab === 'ratings' && <Ratings username={profile.username} isMe={isMe} />}
                 {tab === 'reviews' && <Reviews username={profile.username} isMe={isMe} />}
@@ -369,19 +381,70 @@ function Watchlist({ username }: { username: string }) {
   );
 }
 
-/** Empty frames in the same grid, so nothing jumps when the films arrive. */
 function LoadingFilms({ what }: { what: string }) {
   return (
-    <>
-      <p className="visually-hidden" role="status">
-        Loading {what}…
-      </p>
-      <div className="film-grid" aria-hidden="true">
-        {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className="film-grid__skeleton" />
+    <Loading what={what}>
+      <FilmGridSkeleton />
+    </Loading>
+  );
+}
+
+function LoadingDiary() {
+  return (
+    <Loading what="diary">
+      <div className="diary">
+        <div>
+          <div className="diary__month-title">
+            <Line width={150} />
+          </div>
+          <div className="diary__list">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="diary__entry">
+                <span className="diary__day">
+                  <strong>
+                    <Line width={28} />
+                  </strong>
+                  <small>
+                    <Line width={24} />
+                  </small>
+                </span>
+                <span className="diary__film">
+                  <span className="diary__poster" />
+                  <span className="diary__text skeleton-fill">
+                    <Line width="55%" />
+                    <Line width={48} />
+                  </span>
+                </span>
+                <span className="diary__rating">
+                  <Line width={56} />
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Loading>
+  );
+}
+
+function LoadingReviews() {
+  return (
+    <Loading what="reviews">
+      <div className="user-reviews">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="user-review">
+            <span className="user-review__poster" />
+            <div className="user-review__main skeleton-fill">
+              <Line width="45%" />
+              <div className="user-review__meta">
+                <Line width="60%" />
+              </div>
+              <Paragraph />
+            </div>
+          </div>
         ))}
       </div>
-    </>
+    </Loading>
   );
 }
 
@@ -427,7 +490,15 @@ function Ratings({ username, isMe }: { username: string; isMe: boolean }) {
 function Connections({ username }: { username: string }) {
   const { paged, closed } = useSection<Person>((cursor) => getConnections(username, cursor), username);
 
-  if (paged.status === 'loading') return <p className="user-note">Loading connections…</p>;
+  if (paged.status === 'loading') {
+    return (
+      <Loading what="connections">
+        <div className="user-people">
+          <PeopleSkeleton />
+        </div>
+      </Loading>
+    );
+  }
   if (paged.status === 'error') return <ErrorState message="Could not load connections." onRetry={paged.reload} />;
   if (closed) return <Private username={username} what="connections" />;
   if (paged.items.length === 0) return <p className="user-note">No connections to show.</p>;
@@ -453,12 +524,27 @@ function Poster({ film, size = 'w185' }: { film: FilmBrief; size?: 'w185' | 'w34
   );
 }
 
-function Diary({ username, isMe, onRemoved }: { username: string; isMe: boolean; onRemoved: () => void }) {
+function Diary({ username, isMe }: { username: string; isMe: boolean }) {
   const { paged, closed } = useSection<DiaryEntry>((cursor) => getDiary(username, cursor), username);
   const [gone, setGone] = useState<Set<number>>(new Set());
-  const [error, setError] = useState('');
+  const [removing, setRemoving] = useState<number | null>(null);
+  const toast = useToast();
+  const offerUndo = useUndoToast();
 
-  if (paged.status === 'loading') return <p className="user-note">Loading diary…</p>;
+  useActivityChange(({ what, kind, id }) => {
+    if (!isMe || kind !== 'diary') return;
+    const hide = (hidden: boolean) =>
+      setGone((prev) => new Set(hidden ? [...prev, id] : [...prev].filter((other) => other !== id)));
+    if (what === 'removed') hide(true);
+    else if (what === 'added' && gone.has(id)) hide(false); // in its old place, as it was
+    else {
+      // Not on this list (it was deleted before you came back here): fetch it.
+      setGone(new Set());
+      paged.reload();
+    }
+  });
+
+  if (paged.status === 'loading') return <LoadingDiary />;
   if (paged.status === 'error') return <ErrorState message="Could not load the diary." onRetry={paged.reload} />;
 
   if (closed) return <Private username={username} what="diary" />;
@@ -473,15 +559,39 @@ function Diary({ username, isMe, onRemoved }: { username: string; isMe: boolean;
   }
 
   async function remove(entry: DiaryEntry) {
-    if (!window.confirm(`Remove ${entry.film.title} (${entry.watchedOn}) from your diary?`)) return;
-    setError('');
+    if (removing !== null) return;
+    const owner = getSessionUserId();
+    const key = `diary-entry:${entry.id}`;
+    const { title } = entry.film;
+    const about = { kind: 'diary', id: entry.id, movieId: entry.film.id } as const;
+    setRemoving(entry.id);
     try {
-      await deleteDiaryEntry(entry.id);
-      setGone((prev) => new Set(prev).add(entry.id));
-      onRemoved();
+      const undoId = await deleteDiaryEntry(entry.id);
+      if (getSessionUserId() !== owner) return;
+      announceActivity({ what: 'removed', ...about });
       document.getElementById('tab-watched')?.focus(); // the row, and its button, are gone
+      offerUndo({
+        key,
+        text: `${title} removed from your diary.`,
+        done: `${title} is back in your diary.`,
+        undo: undoId ? () => restore(undoId) : undefined,
+      });
     } catch {
-      setError('Could not delete it. Please try again.');
+      if (getSessionUserId() === owner) {
+        toast.show({ kind: 'error', key, text: `${title} could not be removed from your diary. Please try again.` });
+      }
+    } finally {
+      setRemoving(null);
+    }
+
+    async function restore(undoId: string) {
+      try {
+        await putBack(undoId);
+      } catch (error) {
+        if (error instanceof UndoError && !error.canRetry) announceActivity({ what: 'check', ...about });
+        throw error;
+      }
+      announceActivity({ what: 'added', ...about });
     }
   }
 
@@ -496,11 +606,6 @@ function Diary({ username, isMe, onRemoved }: { username: string; isMe: boolean;
 
   return (
     <div className="diary">
-      {error && (
-        <p className="user-note user-note--error" role="alert">
-          {error}
-        </p>
-      )}
       {months.map((month) => (
         <section key={month.label} className="diary__month">
           <h2 className="diary__month-title">{month.label}</h2>
@@ -539,6 +644,7 @@ function Diary({ username, isMe, onRemoved }: { username: string; isMe: boolean;
                       <button
                         type="button"
                         className="diary__delete"
+                        aria-disabled={removing !== null || undefined}
                         aria-label={`Remove ${entry.film.title} on ${entry.watchedOn} from your diary`}
                         onClick={() => remove(entry)}
                       >
@@ -559,8 +665,12 @@ function Diary({ username, isMe, onRemoved }: { username: string; isMe: boolean;
 
 function Reviews({ username, isMe }: { username: string; isMe: boolean }) {
   const { paged, closed } = useSection<UserReview>((cursor) => getUserReviews(username, cursor), username);
+  // Deleted on a film page, and put back while you are here.
+  useActivityChange((change) => {
+    if (isMe && change.kind === 'review') paged.reload();
+  });
 
-  if (paged.status === 'loading') return <p className="user-note">Loading reviews…</p>;
+  if (paged.status === 'loading') return <LoadingReviews />;
   if (paged.status === 'error') return <ErrorState message="Could not load reviews." onRetry={paged.reload} />;
   if (closed) return <Private username={username} what="reviews" />;
   if (paged.items.length === 0) return <p className="user-note">No reviews yet.</p>;

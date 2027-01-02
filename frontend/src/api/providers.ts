@@ -1,20 +1,25 @@
 /*
   Where a film can be watched in one country: GET /movies/{id}/providers.
-  The data is TMDB's (from JustWatch) and has ONE link per film and country,
-  not one per platform.
+  Who lists it comes from TMDB (from JustWatch); the address on each service
+  is found by our API. The API's `link` (TMDB's own page) is not used here:
+  "watch" should lead to the service, not to another list.
 */
 import { apiGet } from './client';
 
-export interface Platform {
+/** "film" = the film's own page on the service, "search" = its search for the title. */
+export type UrlKind = 'film' | 'search';
+
+/** The address and its kind come together: either both are set or both are null. */
+export type PlatformUrl = { url: string; urlKind: UrlKind } | { url: null; urlKind: null };
+
+export type Platform = {
   id: number;
   name: string;
   logoPath: string | null;
-}
+} & PlatformUrl;
 
 export interface WatchOptions {
   region: string;
-  /** TMDB's watch page, or null if there is none we are willing to link to. */
-  link: string | null;
   stream: Platform[];
   free: Platform[];
   ads: Platform[];
@@ -28,11 +33,13 @@ interface PlatformDto {
   id: number;
   name: string;
   logo_path: string | null;
+  // Missing when the API is older than the website.
+  url?: string | null;
+  url_kind?: string | null;
 }
 
 interface WatchOptionsDto {
   region: string;
-  link: string | null;
   stream: PlatformDto[];
   free: PlatformDto[];
   ads: PlatformDto[];
@@ -41,27 +48,44 @@ interface WatchOptionsDto {
   regions: string[];
 }
 
-const TMDB_HOSTS = new Set(['www.themoviedb.org', 'themoviedb.org']);
+const SERVICE_HOSTS = new Set([
+  'www.netflix.com',
+  'www.primevideo.com',
+  'www.amazon.com',
+  'tv.apple.com',
+  'www.hotstar.com',
+  'mubi.com',
+  'www.youtube.com',
+  'play.google.com',
+  'www.hoichoi.tv',
+]);
 
-/** The link comes from a third party, so it must prove where it goes before it
-    becomes an href: a "javascript:" URL or a look-alike site is dropped. */
-export function safeWatchLink(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
+const NO_URL: PlatformUrl = { url: null, urlKind: null };
+
+/** Part of the address comes from third parties, so it must prove where it goes
+    before it becomes an href: a "javascript:" URL or a look-alike site is dropped. */
+export function safePlatformUrl(value: unknown, kind: unknown): PlatformUrl {
+  if (typeof value !== 'string' || (kind !== 'film' && kind !== 'search')) return NO_URL;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && TMDB_HOSTS.has(url.host) ? url.href : null;
+    const plain = url.protocol === 'https:' && !url.username && !url.password && !url.port;
+    return plain && SERVICE_HOSTS.has(url.hostname) ? { url: url.href, urlKind: kind } : NO_URL;
   } catch {
-    return null; // not a full URL
+    return NO_URL; // not a full URL
   }
 }
 
-const toPlatform = ({ id, name, logo_path }: PlatformDto): Platform => ({ id, name, logoPath: logo_path });
+const toPlatform = ({ id, name, logo_path, url, url_kind }: PlatformDto): Platform => ({
+  id,
+  name,
+  logoPath: logo_path,
+  ...safePlatformUrl(url, url_kind),
+});
 
 export async function getWatchOptions(movieId: number, region: string): Promise<WatchOptions> {
   const dto = await apiGet<WatchOptionsDto>(`/movies/${movieId}/providers`, { region });
   return {
     region: dto.region,
-    link: safeWatchLink(dto.link),
     stream: dto.stream.map(toPlatform),
     free: dto.free.map(toPlatform),
     ads: dto.ads.map(toPlatform),

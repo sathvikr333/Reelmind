@@ -33,7 +33,7 @@
   align-self: center;
   height: 6px;
   min-width: 24px;
-  background: repeating-linear-gradient(90deg, rgba(242, 238, 232, 0.13) 0 8px, transparent 8px 16px);
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--c-text) 13%, transparent) 0 8px, transparent 8px 16px);
   border-radius: 1px;
 }
 
@@ -69,8 +69,8 @@
   scroll-snap-type: x proximity;
   scroll-padding-inline: var(--gutter);
   scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--gutter), #000 calc(100% - var(--gutter)), transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 var(--gutter), #000 calc(100% - var(--gutter)), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, black var(--gutter), black calc(100% - var(--gutter)), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, black var(--gutter), black calc(100% - var(--gutter)), transparent 100%);
 }
 
 .row__scroller::-webkit-scrollbar {

@@ -1,0 +1,91 @@
+/* Adds to .field in styles/forms.css, which draws the box itself. */
+
+/* In a form with its own gaps the field's margin would come on top. */
+.auth-form .form-field,
+.settings__form .form-field,
+.confirm .form-field,
+.two-factor .form-field {
+  margin: 0;
+}
+
+.form-field__box {
+  position: relative;
+}
+
+.form-field__box:has(.form-field__toggle) input {
+  padding-right: 52px;
+}
+
+.form-field__toggle {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--c-text-muted);
+  transform: translateY(-50%);
+}
+
+.form-field__toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
+.form-field textarea[aria-invalid='true'] {
+  border-color: var(--c-red);
+}
+
+.form-field__below {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.form-field__count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.form-field__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--c-red);
+  font-size: 0.85rem;
+  font-style: normal;
+}
+
+.form-field__error svg {
+  flex: none;
+  width: 1.3em;
+  height: 1.3em;
+}
+
+.form-message {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--c-red);
+  border-radius: var(--radius-field);
+  background: var(--c-red-soft);
+  color: var(--c-text);
+  font-size: 0.9rem;
+}
+
+.form-message svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--c-red);
+}
+
+.form-message small {
+  display: block;
+  margin-top: 4px;
+  color: var(--c-text-muted);
+  overflow-wrap: anywhere;
+}

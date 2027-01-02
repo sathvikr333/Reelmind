@@ -7,6 +7,7 @@ import { WakingNotice } from '../components/ErrorState/WakingNotice';
 import { PageHeader } from '../components/PageHeader/PageHeader';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import '../components/Auth/LinkPages.css';
+import { storage } from '../utils/storage';
 
 type Result = { status: 'done' } | { status: 'failed'; message: string; retry: boolean };
 
@@ -32,7 +33,7 @@ export function VerifyEmailPage() {
       () => {
         finish({ status: 'done' });
         // Signed in here: ask the server again, so "Verified" shows everywhere.
-        if (localStorage.getItem(SESSION_HINT)) void refreshSession();
+        if (storage.get(SESSION_HINT)) void refreshSession();
       },
       (error: unknown) => {
         const badLink = error instanceof ApiError && (error.code === 'bad_link' || error.status === 422);

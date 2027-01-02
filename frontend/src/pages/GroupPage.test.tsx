@@ -24,7 +24,7 @@ function group(extra: object = {}) {
   );
 }
 
-const open = (section = '') => renderApp(<GroupPage />, { at: `/groups/3${section}`, path: '/groups/:id/:section?' });
+const open = (section = '') => renderApp(<GroupPage />, { at: `/groups/3${section}`, path: '/groups/:id/:section?', toasts: true });
 
 afterEach(() => endSession());
 

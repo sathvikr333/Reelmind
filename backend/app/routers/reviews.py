@@ -14,12 +14,12 @@ reviews arrive.
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import Select, and_, case, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app import pagination, ratelimit
+from app import flags, pagination, ratelimit, undo
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user
 from app.models import Movie, Rating, Review, User
@@ -102,7 +102,12 @@ def list_reviews(
     )
 
 
-@router.post("/movies/{movie_id}/reviews", response_model=ReviewOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/movies/{movie_id}/reviews",
+    response_model=ReviewOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(flags.require("reviews"))],
+)
 def create_review(movie_id: int, body: ReviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Post your review of a film (one per film: edit it with PATCH)."""
     ratelimit.enforce(db, WRITES, user.id)
@@ -132,7 +137,7 @@ def own_review(db: Session, review_id: int, user: User) -> Review:
     return review
 
 
-@router.patch("/reviews/{review_id}", response_model=ReviewOut)
+@router.patch("/reviews/{review_id}", response_model=ReviewOut, dependencies=[Depends(flags.require("reviews"))])
 def edit_review(review_id: int, body: ReviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     review = own_review(db, review_id, user)
     if body.has_spoilers is not None:
@@ -143,6 +148,10 @@ def edit_review(review_id: int, body: ReviewIn, user: User = Depends(get_current
 
 
 @router.delete("/reviews/{review_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_review(review_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    db.delete(own_review(db, review_id, user))
+def delete_review(
+    review_id: int, response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    review = own_review(db, review_id, user)
+    undo.remember(db, response, review)
+    db.delete(review)
     db.commit()

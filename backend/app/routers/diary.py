@@ -9,11 +9,11 @@ anyone else's to find, and a 403 would confirm the id exists.
 
 from datetime import UTC, date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import Select, and_, exists, null, select, tuple_
 from sqlalchemy.orm import Session, aliased
 
-from app import pagination, ratelimit
+from app import idempotency, pagination, ratelimit, undo
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user
 from app.models import DiaryEntry, Movie, Rating, User
@@ -70,15 +70,29 @@ def one_entry(db: Session, entry_id: int) -> DiaryEntryOut:
 
 
 @router.post("/me/diary", response_model=DiaryEntryOut, status_code=status.HTTP_201_CREATED)
-def log_watch(body: DiaryIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Log a watch. Logging the same film again is a rewatch, not an error."""
+def log_watch(
+    body: DiaryIn,
+    key: idempotency.Key = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Log a watch. Logging the same film again is a rewatch, not an error; an
+    Idempotency-Key tells a rewatch from a repeated request."""
     check_date(body.watched_on)
     ratelimit.enforce(db, WRITES, user.id)
     require_movie(db, body.movie_id)
-    entry = DiaryEntry(user_id=user.id, movie_id=body.movie_id, watched_on=body.watched_on)
-    db.add(entry)
+    user_id = user.id
+
+    def create() -> int:
+        entry = DiaryEntry(user_id=user_id, movie_id=body.movie_id, watched_on=body.watched_on)
+        db.add(entry)
+        db.flush()
+        return entry.id
+
+    entry_id = idempotency.once(db, user_id, key, "diary", body, create)
     db.commit()
-    return one_entry(db, entry.id)
+    own_entry(db, entry_id, user)  # 404 if it was deleted since the first try
+    return one_entry(db, entry_id)
 
 
 def own_entry(db: Session, entry_id: int, user: User) -> DiaryEntry:
@@ -98,8 +112,12 @@ def change_date(entry_id: int, body: DiaryEdit, user: User = Depends(get_current
 
 
 @router.delete("/me/diary/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_entry(entry_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    db.delete(own_entry(db, entry_id, user))
+def delete_entry(
+    entry_id: int, response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    entry = own_entry(db, entry_id, user)
+    undo.remember(db, response, entry)
+    db.delete(entry)
     db.commit()
 
 

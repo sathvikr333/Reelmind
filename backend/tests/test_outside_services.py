@@ -15,6 +15,13 @@ from app.config import settings
 NAME = "a" * 32 + ".webp"
 
 
+@pytest.fixture(autouse=True)
+def fresh_mail_breaker():
+    mailer.breaker.reset()
+    yield
+    mailer.breaker.reset()
+
+
 @pytest.fixture
 def bucket(monkeypatch):
     """A tiny S3 server: files in a dict, and the requests it received."""
@@ -97,7 +104,7 @@ def test_a_refused_email_is_logged_without_the_address(monkeypatch, caplog):
         httpx, "post", lambda url, **_: httpx.Response(401, request=httpx.Request("POST", url), text="bad key")
     )
     monkeypatch.setattr(settings, "email_backend", "brevo")
-    with caplog.at_level("ERROR", logger="reelmind.mail"):
+    with caplog.at_level("ERROR", logger="reelmind.mail"), pytest.raises(mailer.MailError):
         mailer.send("ada@example.com", "Hi", "https://example.com/reset#token")
     assert "email could not be sent" in caplog.text
     assert "ada@example.com" not in caplog.text and "token" not in caplog.text

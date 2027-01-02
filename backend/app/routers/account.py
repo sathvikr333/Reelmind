@@ -9,22 +9,22 @@ import re
 import uuid
 from datetime import timedelta
 
-from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from app import group_rules, mailer, ratelimit, sessions
-from app.config import settings
+from app import group_rules, mailer, ratelimit, rls, sessions
 from app.database import get_db
 from app.deps import get_current_user
+from app.emails import RESET_FOR
 from app.errors import ApiError
-from app.models import EmailToken, RefreshToken, User
+from app.jobs import Queue, get_queue
+from app.models import EmailToken, IdempotencyKey, RefreshToken, User
 from app.observability import security_event
 from app.schemas import AuthOut, EmailLink, PasswordChange, PasswordConfirm, ResetConfirm, ResetRequest, SessionOut
-from app.security import hash_password, hash_token, new_token, verify_password
-from app.storage import Storage, delete_quietly, get_storage
+from app.security import hash_password, hash_token, verify_password
 
-router = APIRouter(prefix="/auth", tags=["account"])
+router = APIRouter(prefix="/auth", tags=["account"], dependencies=[Depends(rls.trusted)])
 
 REAUTH = ratelimit.Limit("reauth:user", 10, 15 * 60)
 EMAILS_PER_USER = ratelimit.Limit("email:user", 5, 60 * 60)
@@ -35,8 +35,6 @@ VERIFY_TOTAL = ratelimit.Limit("email:verify", 100, 24 * 60 * 60)
 RESET_TOTAL = ratelimit.Limit("email:reset", 150, 24 * 60 * 60)
 LINK_TRIES = ratelimit.Limit("email_link:ip", 30, 15 * 60)
 
-VERIFY_FOR = timedelta(hours=24)
-RESET_FOR = timedelta(minutes=30)
 # A second request this soon sends nothing: a new link cancels the last one,
 # so a stranger could otherwise keep cancelling the owner's.
 RESET_AGAIN_AFTER = timedelta(minutes=5)
@@ -173,24 +171,24 @@ def delete_account(
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    storage: Storage | None = Depends(get_storage),
+    queue: Queue = Depends(get_queue),
 ):
     """Delete the account and everything that belongs to it, for good.
 
     ON DELETE CASCADE removes ratings, reviews, diary, watchlist, connections
     and sessions, and the counter triggers correct every film's totals. Two
     things need help: groups they own get a new owner, and the picture is in
-    object storage, which the database can't clean up."""
+    object storage, which the database can't clean up: a job does."""
     user_id, password_hash = user.id, user.password_hash
     confirm_password(db, user, body.password)
     group_rules.lock_groups_of(db, user_id)  # before the user row: see there
     user = lock_user(db, user_id, password_hash)
     group_rules.hand_over_or_delete(db, user_id)
-    picture = user.avatar_key
+    if user.avatar_key:
+        queue.add("delete_file", name=user.avatar_key)
     db.execute(delete(User).where(User.id == user_id))
+    db.execute(delete(IdempotencyKey).where(IdempotencyKey.user_id == user_id))
     db.commit()
-    # Only after the commit: if deleting had failed, the picture must stay.
-    delete_quietly(storage, picture)
     sessions.clear_refresh_cookie(response)
     security_event("account_deleted", user_id=user_id)
 
@@ -201,16 +199,6 @@ def delete_account(
 def require_email() -> None:
     if not mailer.enabled():
         raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "Email isn't set up on this server.", "email_off")
-
-
-def make_link(db: Session, user_id: int, purpose: str, lasts: timedelta, page: str) -> str:
-    """A new single-use link; earlier ones of the same kind stop working.
-    The token follows a '#': browsers never send that part to any server, so
-    it can't end up in access logs or a Referer header."""
-    raw, token_hash = new_token()
-    db.execute(delete(EmailToken).where(EmailToken.user_id == user_id, EmailToken.purpose == purpose))
-    db.add(EmailToken(token_hash=token_hash, user_id=user_id, purpose=purpose, expires_at=sessions.now() + lasts))
-    return f"{settings.public_url.rstrip('/')}/{page}#token={raw}"
 
 
 def bad_link() -> ApiError:
@@ -246,7 +234,9 @@ def room_for_email(db: Session, pot: ratelimit.Limit) -> bool:
 
 
 @router.post("/email/verify-request", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_email)])
-def request_verification(tasks: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def request_verification(
+    queue: Queue = Depends(get_queue), user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     """Email yourself a verification link."""
     if user.email_verified_at:
         return {"status": "already_verified"}
@@ -254,16 +244,8 @@ def request_verification(tasks: BackgroundTasks, user: User = Depends(get_curren
     if not room_for_email(db, VERIFY_TOTAL):
         db.commit()
         raise ratelimit.too_many(VERIFY_TOTAL)
-    link = make_link(db, user.id, "verify", VERIFY_FOR, "verify-email")
-    to = user.email
+    queue.add("verify_email", user_id=user.id)
     db.commit()
-    tasks.add_task(
-        mailer.send,
-        to,
-        "Confirm your email for ReelMind",
-        f"Open this link to confirm your email address:\n\n{link}\n\n"
-        "It works once, for 24 hours. If you didn't sign up for ReelMind, ignore this email.",
-    )
     return {"status": "sent"}
 
 
@@ -276,7 +258,9 @@ def verify_email(body: EmailLink, request: Request, db: Session = Depends(get_db
 
 
 @router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_email)])
-def request_reset(body: ResetRequest, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def request_reset(
+    body: ResetRequest, request: Request, queue: Queue = Depends(get_queue), db: Session = Depends(get_db)
+):
     """Always the same answer, whether or not the account exists."""
     ratelimit.enforce(db, EMAILS_PER_IP, ratelimit.client_ip(request))
     user_id = db.scalar(select(User.id).where(User.email == body.email))
@@ -284,19 +268,13 @@ def request_reset(body: ResetRequest, request: Request, tasks: BackgroundTasks, 
         user_id is not None
         # Locked: two requests at once would both find nothing sent yet.
         and sessions.lock_user(db, user_id)
+        and not queue.hurry("reset_password", user_id=user_id)
         and not recently_sent(db, user_id)
         # Over this limit: silently nothing. A 429 would reveal the account.
         and ratelimit.hit(db, EMAILS_PER_USER, str(user_id)) <= EMAILS_PER_USER.max_hits
         and room_for_email(db, RESET_TOTAL)
     ):
-        link = make_link(db, user_id, "reset", RESET_FOR, "reset-password")
-        tasks.add_task(
-            mailer.send,
-            body.email,
-            "Reset your ReelMind password",
-            f"Open this link to choose a new password:\n\n{link}\n\n"
-            "It works once, for 30 minutes. If you didn't ask for this, ignore this email: nothing has changed.",
-        )
+        queue.add("reset_password", user_id=user_id)
         security_event("password_reset_requested", user_id=user_id)
     db.commit()
     return {"status": "ok"}

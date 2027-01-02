@@ -24,6 +24,14 @@ const PATHS = {
     </>
   ),
   play: <path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none" />,
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" />
+    </>
+  ),
+  screen: <path d="M3.5 5.5h17v11h-17zM9 20h6M12 16.5V20" />,
+  moon: <path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z" />,
   pause: <path d="M8.5 5.5v13M15.5 5.5v13" />,
   plus: <path d="M12 5v14M5 12h14" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
@@ -81,7 +89,15 @@ const PATHS = {
       <path d="M8 4.5v15M16 4.5v15M3.5 9.5H8M3.5 14.5H8M16 9.5h4.5M16 14.5h4.5" />
     </>
   ),
+  alert: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5v5.5M12 16.2v.1" />
+    </>
+  ),
   bell: <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4" />,
+  menu: <path d="M4 7h16M4 12h16M4 17h10" />,
+  'sign-out': <path d="M10 4.5H5v15h5M14.5 8l4 4-4 4M18 12H9.5" />,
   lock: (
     <>
       <rect x="5" y="10.5" width="14" height="9.5" rx="1.5" />
@@ -98,12 +114,6 @@ const PATHS = {
     <>
       <path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4z" />
       <circle cx="12" cy="13" r="3.4" />
-    </>
-  ),
-  settings: (
-    <>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3M6 6l2.1 2.1M15.9 15.9 18 18M18 6l-2.1 2.1M8.1 15.9 6 18" />
     </>
   ),
   'arrow-right': <path d="M5 12h14M13 6l6 6-6 6" />,

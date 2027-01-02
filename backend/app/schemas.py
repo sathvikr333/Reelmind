@@ -118,6 +118,9 @@ class WatchProviderOut(BaseModel):
     id: int  # TMDB's provider id
     name: str
     logo_path: str | None  # a TMDB image path
+    url: str | None  # where to go on that service (see app/watch_links.py)
+    # "film": the film's own page; "search": the service's search for the title.
+    url_kind: Literal["film", "search"] | None
 
 
 class WatchProvidersOut(BaseModel):
@@ -508,6 +511,13 @@ class Features(BaseModel):
 
     email: bool
     avatars: bool
+    two_factor: bool
+    # Switched on for this visitor (app/flags.py)
+    sign_up: bool = True
+    groups: bool = True
+    reviews: bool = True
+    # "staging": the site says so on every page
+    environment: str = "production"
 
 
 # ---------- settings ----------
@@ -557,6 +567,7 @@ class Preferences(BaseModel):
     autoplay_trailers: bool = True
     hide_spoilers: bool = True
     reduce_motion: bool = False
+    theme: Literal["dark", "light", "system"] = "dark"
     favourite_genres: list[GenreName] = Field(default=[], max_length=20)
     notify_connection_request: bool = True
     notify_connection_accepted: bool = True
@@ -752,3 +763,52 @@ class NotificationPage(BaseModel):
     items: list[NotificationOut]
     next_cursor: str | None
     unread: int
+
+
+# ---------- two-factor sign-in ----------
+
+# A six-digit code or a recovery code, however it was typed.
+SecondFactorCode = Annotated[str, Field(max_length=64)]
+
+
+class TwoFactorRequired(BaseModel):
+    """The password was right; now POST the ticket and a code to
+    /auth/login/two-factor."""
+
+    two_factor_required: Literal[True] = True
+    ticket: str
+
+
+class TwoFactorLogin(BaseModel):
+    ticket: str = Field(max_length=2000)
+    code: SecondFactorCode
+
+
+class TwoFactorCode(BaseModel):
+    code: SecondFactorCode
+
+
+class TwoFactorConfirm(PasswordConfirm):
+    code: SecondFactorCode
+
+
+class TwoFactorStatus(BaseModel):
+    available: bool  # false = this server can't switch it on
+    enabled: bool
+    recovery_codes_left: int
+
+
+class TwoFactorSetup(BaseModel):
+    secret: str  # for typing in by hand
+    otpauth_uri: str
+    qr_svg: str  # a data: URI, ready for <img src>
+
+
+class RecoveryCodesOut(BaseModel):
+    recovery_codes: list[str]  # shown this once; only hashes are kept
+
+
+class TwoFactorEnabled(AuthOut):
+    """The codes, and new tokens for this device (the old ones are revoked)."""
+
+    recovery_codes: list[str]

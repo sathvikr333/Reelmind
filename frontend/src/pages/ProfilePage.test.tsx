@@ -89,14 +89,47 @@ describe('editing your profile', () => {
   });
 
   it.each([
-    [429, /too many username changes or tries/i],
-    [422, 'Please check what you typed.'],
-    [500, /could not save/i],
+    [429, /too many username changes or tries.*5 hours/i],
+    [422, /check it and try again/i],
+    [500, /on our side, not with what you typed.*mention req-1/i],
   ])('says what went wrong after a %i', async (status, message) => {
-    openWith(() => HttpResponse.json({ detail: 'x' }, { status }));
+    openWith(() =>
+      HttpResponse.json({ detail: 'x', request_id: 'req-1' }, { status, headers: { 'Retry-After': '17000' } }),
+    );
     await retype('Username', 'someone');
     await save();
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  });
+
+  it('a refused field gets our own words, never the server’s technical ones', async () => {
+    openWith(() =>
+      HttpResponse.json(
+        { detail: 'bio: String should…', errors: [{ field: 'bio', message: 'String should have at most 300 characters' }] },
+        { status: 422 },
+      ),
+    );
+    const bio = await retype('Bio', 'New bio');
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Use at most 300 characters.');
+    expect(bio).toHaveFocus();
+    expect(bio).toHaveValue('New bio');
+    expect(screen.queryByText(/string should/i)).not.toBeInTheDocument();
+  });
+
+  it('pasted text that is too long is kept, and counted', async () => {
+    const sent = openWith(() => HttpResponse.json({}));
+    const bio = await screen.findByRole('textbox', { name: 'Bio' });
+    await userEvent.clear(bio);
+    await userEvent.click(bio);
+    await userEvent.paste('🎬'.repeat(302)); // as the server counts: 302, not 604
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument(); // still typing
+    await userEvent.tab();
+    await userEvent.click(document.body);
+    await save();
+    expect(screen.getByRole('alert')).toHaveTextContent('That’s 2 characters too long.');
+    expect(screen.getByText('302/300')).toBeInTheDocument();
+    expect(bio).toHaveFocus();
+    expect(sent).toEqual([]);
   });
 
   it('an impossible username is refused without asking the server', async () => {

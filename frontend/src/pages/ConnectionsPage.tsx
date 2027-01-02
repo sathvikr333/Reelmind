@@ -9,6 +9,8 @@ import { useFocusTarget } from '../components/Groups/useFocusTarget';
 import { PageHeader } from '../components/PageHeader/PageHeader';
 import { PersonRow } from '../components/PersonRow/PersonRow';
 import { ShowMore } from '../components/ShowMore/ShowMore';
+import { Line, PeopleSkeleton } from '../components/Skeleton/Skeleton';
+import { useToast } from '../context/toastContext';
 import { useAsync } from '../hooks/useAsync';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { usePaged } from '../hooks/usePaged';
@@ -45,11 +47,13 @@ function Connections({ username }: { username: string }) {
   const connections = usePaged<Person>((cursor) => getConnections(username, cursor), username);
   // Shared by every list, so accepting someone moves them without refetching.
   const [changes, setChanges] = useState<Changes>(new Map());
-  const [said, setSaid] = useState('');
+  const toast = useToast();
 
   function change(person: Person, relationship: Relationship) {
     setChanges((previous) => new Map(previous).set(person.username, { person, relationship }));
-    setSaid(DONE[relationship]?.(person.displayName || person.username) ?? '');
+    // The row moves to another list, perhaps out of sight.
+    const text = DONE[relationship]?.(person.displayName || person.username);
+    if (text) toast.show({ kind: 'success', key: `connection:${person.username}`, text });
   }
 
   const incoming =
@@ -58,19 +62,22 @@ function Connections({ username }: { username: string }) {
     requests.status === 'success' ? current(requests.data.outgoing.map((r) => r.person), changes, 'requested') : [];
   const connected = current(connections.items, changes, 'connected');
 
+  const loading = requests.status === 'loading' || connections.status === 'loading';
+
   return (
     <section className="page">
       <PageHeader eyebrow="Your people" title="Connections" />
       <p className="visually-hidden" role="status">
-        {said}
+        {loading && 'Loading your connections…'}
       </p>
       <div className="connections">
         <MemberSearch known={changes} onChange={change} />
 
         {requests.status === 'loading' && (
           <>
-            <p className="note">Loading requests…</p>
-            <WakingNotice />
+            {/* Mostly there are none, so each is as high as its "none" line. */}
+            <PanelSkeleton title="Requests for you" />
+            <PanelSkeleton title="Requests you sent" />
           </>
         )}
         {requests.status === 'error' && (
@@ -96,7 +103,12 @@ function Connections({ username }: { username: string }) {
           </>
         )}
 
-        {connections.status === 'loading' && <p className="note">Loading your connections…</p>}
+        {connections.status === 'loading' && (
+          <PanelSkeleton title="My connections">
+            <PeopleSkeleton actions />
+          </PanelSkeleton>
+        )}
+        {loading && <WakingNotice />}
         {connections.status === 'error' && (
           <ErrorState message="Could not load your connections." onRetry={connections.reload} />
         )}
@@ -113,6 +125,19 @@ function Connections({ username }: { username: string }) {
         )}
       </div>
     </section>
+  );
+}
+
+function PanelSkeleton({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="card-panel" aria-hidden="true">
+      <div className="connections__heading">{title}</div>
+      {children ?? (
+        <p className="note">
+          <Line width="50%" />
+        </p>
+      )}
+    </div>
   );
 }
 

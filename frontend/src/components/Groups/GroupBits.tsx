@@ -3,13 +3,26 @@ import type { Group } from '../../types/social';
 import { Icon } from '../Icon';
 import { memberCount, ROLE_NAMES } from './roles';
 
+interface GroupCoverProps {
+  name: string;
+  src: string | undefined;
+  /** The big one at the top of a group's page: load it first. */
+  hero?: boolean;
+}
+
 /** The cover film's picture, or a title card when there is none. Decorative. */
-export function GroupCover({ name, src }: { name: string; src: string | undefined }) {
+export function GroupCover({ name, src, hero = false }: GroupCoverProps) {
   const [broken, setBroken] = useState<string | null>(null);
   return (
-    <span className="group-cover" aria-hidden="true">
+    <span className="group-cover on-image" aria-hidden="true">
       {src && src !== broken ? (
-        <img src={src} alt="" loading="lazy" onError={() => setBroken(src)} />
+        <img
+          loading={hero ? 'eager' : 'lazy'}
+          fetchPriority={hero ? 'high' : undefined}
+          src={src}
+          alt=""
+          onError={() => setBroken(src)}
+        />
       ) : (
         <span className="group-cover__initial">{Array.from(name)[0]?.toUpperCase()}</span>
       )}

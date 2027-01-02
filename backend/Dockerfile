@@ -11,8 +11,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Dependencies first: this layer is reused until requirements.txt changes.
-COPY requirements.txt .
+# Dependencies first: this layer is reused until these files change.
+COPY requirements.txt constraints.txt ./
 RUN pip install -r requirements.txt
 
 COPY . .
@@ -23,5 +23,5 @@ USER api
 
 EXPOSE 8000
 # Shell form so $PORT (set by most hosts) is expanded; 8000 by default.
-CMD alembic upgrade head && \
+CMD python -m scripts.migrate && \
     exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --no-proxy-headers --no-access-log

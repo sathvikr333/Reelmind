@@ -1,16 +1,9 @@
-.shell {
-  --sidebar-w: var(--sidebar-w-open);
-}
-
-.shell.is-collapsed {
-  --sidebar-w: var(--sidebar-w-closed);
-}
-
-.shell__main {
+/* Always the narrow width: the sidebar widens over the page, so nothing in
+   the page moves when it does. */
+.shell__content {
   position: relative;
   min-height: 100vh;
-  margin-left: var(--sidebar-w);
-  transition: margin-left 0.5s var(--ease-out);
+  margin-left: var(--sidebar-w-closed);
 }
 
 .shell__main:focus {
@@ -20,12 +13,12 @@
 .shell__sweep {
   position: fixed;
   top: 0;
-  left: var(--sidebar-w);
+  left: var(--sidebar-w-closed);
   right: 0;
   z-index: var(--z-sidebar);
   height: 2px;
   transform-origin: left center;
-  background: linear-gradient(90deg, transparent, var(--c-red) 40%, var(--c-gold));
+  background: linear-gradient(90deg, transparent, var(--c-red-fill) 40%, var(--c-star));
   box-shadow: 0 0 18px var(--c-red-glow);
   pointer-events: none;
 }
@@ -34,8 +27,13 @@
   min-height: 100vh;
 }
 
+.shell__screen {
+  min-height: 100vh;
+  background: var(--c-surface-1);
+}
+
 @media (max-width: 820px) {
-  .shell__main {
+  .shell__content {
     margin-left: 0;
     padding-bottom: calc(var(--bottom-bar-h) + env(safe-area-inset-bottom));
   }

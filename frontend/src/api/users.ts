@@ -7,7 +7,8 @@ import type { Movie } from '../types/movie';
 import type { DiaryEntry, FilmBrief, Page, Profile, ProfileSection, Stats, UserRating, UserReview } from '../types/user';
 import type { Relationship } from '../types/social';
 import { toSessionUser, type SessionUser } from './auth';
-import { API_URL, ApiError, apiGet, apiRequest, type AuthResponse } from './client';
+import { submissionKeys } from '../utils/idempotency';
+import { API_URL, ApiError, apiDelete, apiGet, apiRequest, getSessionUserId, type AuthResponse } from './client';
 import { toMovie, type MovieDto } from './movies';
 
 export interface FilmBriefDto {
@@ -76,16 +77,6 @@ export async function getProfile(username: string): Promise<Profile | undefined>
   }
 }
 
-/** The server said no, with a reason meant for the person at the keyboard. */
-export class ProfileError extends Error {
-  readonly field: 'username' | null;
-
-  constructor(message: string, field: 'username' | null = null) {
-    super(message);
-    this.field = field;
-  }
-}
-
 /** Change your username, display name and/or bio ("" clears the last two).
     Returns you as the server saved it, which may be tidier than what was typed. */
 export async function updateProfile(changes: {
@@ -97,16 +88,7 @@ export async function updateProfile(changes: {
   if (changes.username !== undefined) body.username = changes.username;
   if (changes.displayName !== undefined) body.display_name = changes.displayName;
   if (changes.bio !== undefined) body.bio = changes.bio;
-  try {
-    return toSessionUser(await apiRequest<AuthResponse['user']>('/users/me', { method: 'PATCH', body }));
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 409) throw new ProfileError('That username is taken.', 'username');
-    if (error instanceof ApiError && error.status === 429) {
-      throw new ProfileError('Too many username changes or tries today. Try again tomorrow.', 'username');
-    }
-    if (error instanceof ApiError && error.status === 422) throw new ProfileError('Please check what you typed.');
-    throw new ProfileError('Could not save. Check your connection and try again.');
-  }
+  return toSessionUser(await apiRequest<AuthResponse['user']>('/users/me', { method: 'PATCH', body }));
 }
 
 const WATCHLIST_PAGE = 30;
@@ -166,9 +148,14 @@ export async function getDiary(username: string, cursor?: string | null): Promis
 
 export class DiaryError extends Error {}
 
+const logging = submissionKeys();
+
 export async function logWatch(movieId: number, watchedOn: string): Promise<DiaryEntry> {
   try {
-    return toEntry(await apiRequest<DiaryEntryDto>('/me/diary', { method: 'POST', body: { movie_id: movieId, watched_on: watchedOn } }));
+    const body = { movie_id: movieId, watched_on: watchedOn };
+    return await logging([getSessionUserId(), body], async (idempotencyKey) =>
+      toEntry(await apiRequest<DiaryEntryDto>('/me/diary', { method: 'POST', body, idempotencyKey })),
+    );
   } catch (error) {
     if (error instanceof ApiError && error.status === 422 && typeof error.detail === 'string') throw new DiaryError(error.detail);
     if (error instanceof ApiError && error.status === 422) throw new DiaryError('Pick a valid date.');
@@ -176,8 +163,9 @@ export async function logWatch(movieId: number, watchedOn: string): Promise<Diar
   }
 }
 
-export function deleteDiaryEntry(entryId: number): Promise<void> {
-  return apiRequest<void>(`/me/diary/${entryId}`, { method: 'DELETE' });
+/** Returns the id that can put it back (api/undo.ts). */
+export function deleteDiaryEntry(entryId: number): Promise<string | null> {
+  return apiDelete(`/me/diary/${entryId}`);
 }
 
 // ---------- reviews and stats ----------

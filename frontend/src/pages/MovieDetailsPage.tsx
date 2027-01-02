@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { motion, useReducedMotionConfig, useScroll, useTransform } from 'motion/react';
-import { backdropUrl, posterUrl } from '../api/images';
+import { backdropSrcSet, backdropUrl, posterUrl } from '../api/images';
 import { getMovie, getSimilarMovies } from '../api/movies';
 import { Cast } from '../components/Cast/Cast';
 import { ComingSoon } from '../components/ComingSoon/ComingSoon';
@@ -16,7 +16,9 @@ import { Reviews } from '../components/Reviews/Reviews';
 import { ShareWithGroup } from '../components/ShareWithGroup/ShareWithGroup';
 import { SiteFooter } from '../components/SiteFooter/SiteFooter';
 import { Tilt } from '../components/Tilt/Tilt';
-import { TrailerModal } from '../components/TrailerModal/TrailerModal';
+import { TrailerDialog } from '../components/TrailerModal/TrailerDialog';
+import { useWatchOptions } from '../components/WhereToWatch/useWatchOptions';
+import { WatchButton } from '../components/WhereToWatch/WatchButton';
 import { WhereToWatch } from '../components/WhereToWatch/WhereToWatch';
 import { useWatchlist } from '../context/watchlistContext';
 import { useAsync } from '../hooks/useAsync';
@@ -42,7 +44,7 @@ export function MovieDetailsPage() {
 
   if (movie.status === 'loading') {
     return (
-      <section className="details details--loading" aria-busy="true">
+      <section className="details details--loading on-image on-image--top" aria-busy="true">
         <div className="details__skeleton" />
         <WakingNotice />
       </section>
@@ -87,13 +89,13 @@ function FilmPage({ film, similar, onRetrySimilar }: FilmPageProps) {
   const [trailerOpen, setTrailerOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [watchOpen, setWatchOpen] = useState(false);
-  const [justLogged, setJustLogged] = useState(false);
   const { has, toggle } = useWatchlist();
   const reduceMotion = useReducedMotionConfig();
   // The backdrop moves slower than the page, which makes it feel far away.
   const { scrollY } = useScroll();
   const backdropY = useTransform(scrollY, [0, 700], [0, reduceMotion ? 0 : 140]);
   const activity = useFilmActivity(film);
+  const watch = useWatchOptions(film.id);
   const saved = has(film.id);
   const community = activity.stats;
 
@@ -111,21 +113,18 @@ function FilmPage({ film, similar, onRetrySimilar }: FilmPageProps) {
 
   return (
     <>
-      <article className="details">
+      <article className="details on-image on-image--top">
         <motion.div className="details__backdrop" style={{ y: backdropY }}>
           <motion.img
             key={film.id}
             src={backdropUrl(film.backdropPath, 'w1280')}
-            srcSet={
-              film.backdropPath
-                ? `${backdropUrl(film.backdropPath, 'w780')} 780w, ${backdropUrl(film.backdropPath, 'w1280')} 1280w`
-                : undefined
-            }
+            srcSet={backdropSrcSet(film.backdropPath)}
             sizes="100vw"
             alt=""
+            fetchPriority="high"
             initial={{ opacity: 0, scale: 1.1 }}
             animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 1.6, ease: EASE }}
+            transition={{ duration: 1.6, ease: EASE, opacity: { duration: 0.3 } }}
           />
         </motion.div>
         <div className="details__shade" />
@@ -194,10 +193,7 @@ function FilmPage({ film, similar, onRetrySimilar }: FilmPageProps) {
               </motion.ul>
 
               <motion.div className="details__actions" variants={rise}>
-                {/* A film icon, not "play": ReelMind shows where to watch, it doesn't stream. */}
-                <button type="button" className="btn btn--primary" aria-haspopup="dialog" onClick={() => setWatchOpen(true)}>
-                  <Icon name="film" /> Watch movie
-                </button>
+                <WatchButton watch={watch} onOpen={() => setWatchOpen(true)} />
                 {film.trailerKey && (
                   <button type="button" className="btn btn--ghost" onClick={() => setTrailerOpen(true)}>
                     <Icon name="play" /> Watch trailer
@@ -220,9 +216,8 @@ function FilmPage({ film, similar, onRetrySimilar }: FilmPageProps) {
                 <ReactionButtons activity={activity} />
               </motion.div>
               {activity.mine && activity.mine.timesWatched > 0 && (
-                <motion.p className="watched-note" variants={rise} role={justLogged ? 'status' : undefined}>
+                <motion.p className="watched-note" variants={rise}>
                   <Icon name="check" />
-                  {justLogged ? 'Logged. ' : ''}
                   Watched {activity.mine.timesWatched === 1 ? 'once' : `${activity.mine.timesWatched} times`}
                   {activity.mine.lastWatchedOn && ` · last on ${dateFormat.format(new Date(activity.mine.lastWatchedOn))}`}
                 </motion.p>
@@ -283,19 +278,12 @@ function FilmPage({ film, similar, onRetrySimilar }: FilmPageProps) {
 
       <SiteFooter />
 
-      <TrailerModal movie={trailerOpen ? film : null} onClose={() => setTrailerOpen(false)} />
-      <WhereToWatch
-        key={film.id}
-        movieId={film.id}
-        title={film.title}
-        open={watchOpen}
-        onClose={() => setWatchOpen(false)}
-      />
+      <TrailerDialog movie={trailerOpen ? film : null} onClose={() => setTrailerOpen(false)} />
+      <WhereToWatch title={film.title} watch={watch} open={watchOpen} onClose={() => setWatchOpen(false)} />
       {logOpen && (
         <LogWatchModal
           open
           onClose={() => setLogOpen(false)}
-          onLogged={() => setJustLogged(true)}
           filmTitle={film.title}
           activity={activity}
         />

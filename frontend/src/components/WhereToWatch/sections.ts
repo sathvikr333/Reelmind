@@ -4,9 +4,7 @@
 */
 import type { Platform, WatchOptions } from '../../api/providers';
 
-export interface Row extends Platform {
-  tags: string[];
-}
+export type Row = Platform & { tags: string[] };
 
 export interface Section {
   key: string;
@@ -27,6 +25,9 @@ function merge(lists: [string, Platform[]][]): Row[] {
   }
   return [...rows.values()];
 }
+
+/** The film's own page is the most useful, then a search, then no address. */
+const LINK_ORDER = { film: 0, search: 1, none: 2 };
 
 export function toSections(options: WatchOptions, preferredId: number | undefined): Section[] {
   const sections: Section[] = [
@@ -55,9 +56,19 @@ export function toSections(options: WatchOptions, preferredId: number | undefine
       ]),
     },
   ];
-  // sort() is stable, so everything except the preferred platform keeps its place.
+  // sort() is stable, so platforms that tie keep the order the API gave.
   for (const section of sections) {
-    section.rows.sort((a, b) => Number(b.id === preferredId) - Number(a.id === preferredId));
+    section.rows.sort(
+      (a, b) =>
+        Number(b.id === preferredId) - Number(a.id === preferredId) ||
+        LINK_ORDER[a.urlKind ?? 'none'] - LINK_ORDER[b.urlKind ?? 'none'],
+    );
   }
   return sections.filter((section) => section.rows.length > 0);
+}
+
+/** Every platform once, even if it is in two sections (free with ads and to rent). */
+export function allPlatforms(options: WatchOptions, preferredId?: number): Row[] {
+  const rows = toSections(options, preferredId).flatMap((section) => section.rows);
+  return [...new Map(rows.map((row) => [row.id, row])).values()];
 }

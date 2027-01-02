@@ -1,37 +1,20 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { motion } from 'motion/react';
-import { AuthError, login, register, type SessionUser } from '../../api/auth';
-import { Icon } from '../Icon';
+import { login, register, type SessionUser } from '../../api/auth';
+import { ApiError } from '../../api/client';
+import { useFeatures } from '../../context/featuresContext';
+import { useFormErrors } from '../../hooks/useFormErrors';
+import { atField, explainError, type FieldMap } from '../../utils/explainError';
+import * as rules from '../../utils/rules';
+import { Field, FieldError, FormMessage } from '../Field/Field';
 import { PasswordField } from './PasswordField';
-
-type Status = 'idle' | 'loading' | 'success';
+import { SubmitButton, type SubmitStatus } from './SubmitButton';
+import { TwoFactorStep } from './TwoFactorStep';
 
 interface FormProps {
   onSuccess: (user: SessionUser) => void;
 }
 
-const EMAIL = /^\S+@\S+\.\S+$/;
-// Same rule as the server (backend/app/schemas.py), so the form catches it first.
-const USERNAME = /^[A-Za-z0-9_]{3,30}$/;
-
-/* Shared by both forms: the loading spinner / success tick on the submit button. */
-function SubmitButton({ status, children }: { status: Status; children: string }) {
-  return (
-    <button type="submit" className="btn btn--primary auth__submit" disabled={status !== 'idle'}>
-      {status === 'loading' && (
-        <>
-          <span className="spinner" aria-hidden="true" /> Please wait…
-        </>
-      )}
-      {status === 'success' && (
-        <>
-          <Icon name="check" /> Done
-        </>
-      )}
-      {status === 'idle' && children}
-    </button>
-  );
-}
+const TICK_MS = 700; // let the success tick be seen
 
 /* How strong is this password? 0 (empty) to 4. Length and variety, not magic. */
 function strengthOf(password: string): number {
@@ -45,67 +28,92 @@ function strengthOf(password: string): number {
 }
 const STRENGTH_LABEL = ['', 'Weak', 'Fair', 'Good', 'Strong'];
 
+const LOGIN_FIELDS: FieldMap<'email' | 'password'> = {
+  email: { field: 'email', text: rules.EMAIL_RULE },
+  password: { field: 'password', text: `A password has at most ${rules.PASSWORD_MAX} characters.` },
+};
+
 export function LoginForm({ onSuccess }: FormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [touched, setTouched] = useState({ email: false, password: false });
-  const [status, setStatus] = useState<Status>('idle');
-  const [serverError, setServerError] = useState('');
-  const emailId = useId();
-  const firstRef = useRef<HTMLInputElement>(null);
+  const [status, setStatus] = useState<SubmitStatus>('idle');
+  // Only here, in memory: closing the dialog throws it away.
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [note, setNote] = useState(''); // why we are back at the first step
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const errors = useFormErrors({ email: rules.email(email), password: rules.knownPassword(password) });
 
-  useEffect(() => firstRef.current?.focus(), []);
-
-  const emailError = !EMAIL.test(email.trim()) ? 'Enter a valid email address.' : '';
-  const passwordError = !password ? 'Enter your password.' : '';
+  // When it opens, and when coming back from the second step.
+  useEffect(() => {
+    if (ticket === null) (emailRef.current?.value ? passwordRef : emailRef).current?.focus();
+  }, [ticket]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setTouched({ email: true, password: true });
-    setServerError('');
-    if (emailError || passwordError) return;
-
+    if (status !== 'idle') return;
+    setNote('');
+    if (!errors.check()) return;
     setStatus('loading');
     try {
-      const user = await login(email.trim(), password);
+      const result = await login(email.trim(), password);
+      if ('ticket' in result) {
+        setPassword(''); // it has done its work
+        errors.reset();
+        setStatus('idle');
+        setTicket(result.ticket);
+        return;
+      }
       setStatus('success');
-      setTimeout(() => onSuccess(user), 700); // let the success tick be seen
+      setTimeout(() => onSuccess(result.user), TICK_MS);
     } catch (error) {
-      setServerError(error instanceof AuthError ? error.message : 'Something went wrong. Please try again.');
+      errors.fail(error, explainError(error, LOGIN_FIELDS));
       setStatus('idle');
+      // It could be either of the two; the password is the likelier typo.
+      if (error instanceof ApiError && error.status === 401) passwordRef.current?.select();
     }
   }
 
+  if (ticket !== null) {
+    return (
+      <TwoFactorStep
+        ticket={ticket}
+        onSuccess={onSuccess}
+        onRestart={(why) => {
+          setNote(why);
+          setTicket(null);
+        }}
+      />
+    );
+  }
+
   return (
-    <form className="auth-form" onSubmit={handleSubmit} noValidate>
-      {serverError && (
-        <motion.p className="auth__banner" role="alert" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}>
-          {serverError}
-        </motion.p>
-      )}
+    <form className="auth-form" ref={errors.form} onSubmit={handleSubmit} noValidate>
+      <FormMessage message={errors.message || note} reference={errors.reference} />
 
-      <div className="auth-field">
-        <label htmlFor={emailId}>Email</label>
-        <input
-          id={emailId}
-          ref={firstRef}
-          type="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          onBlur={() => setTouched((t) => ({ ...t, email: true }))}
-          autoComplete="email"
-          aria-invalid={touched.email && emailError ? true : undefined}
-        />
-        {touched.email && emailError && <em role="alert">{emailError}</em>}
-      </div>
-
+      <Field
+        label="Email"
+        type="email"
+        autoComplete="email"
+        inputRef={emailRef}
+        value={email}
+        onChange={(value) => {
+          setEmail(value);
+          errors.changed('email');
+        }}
+        onLeave={() => errors.leave('email', email)}
+        error={errors.errorOf('email')}
+      />
       <PasswordField
         label="Password"
-        value={password}
-        onChange={setPassword}
-        onBlur={() => setTouched((t) => ({ ...t, password: true }))}
-        error={touched.password ? passwordError : ''}
         autoComplete="current-password"
+        inputRef={passwordRef}
+        value={password}
+        onChange={(value) => {
+          setPassword(value);
+          errors.changed('password');
+        }}
+        error={errors.errorOf('password')}
       />
 
       {/* A plain link: this dialog sits outside the router. */}
@@ -118,89 +126,115 @@ export function LoginForm({ onSuccess }: FormProps) {
   );
 }
 
+type SignupField = 'username' | 'email' | 'password' | 'agreed';
+const SIGNUP_FIELDS: FieldMap<SignupField> = {
+  username: { field: 'username', text: rules.USERNAME_RULE },
+  email: { field: 'email', text: rules.EMAIL_RULE },
+  password: { field: 'password', text: rules.PASSWORD_RULE },
+};
+
+function explainSignup(error: unknown) {
+  // Taken: the server's sentence starts with which of the two it is. When two
+  // people sign up at the same instant it can't tell, and says so for both.
+  if (error instanceof ApiError && error.status === 409) {
+    if (error.message.startsWith('That username is')) {
+      return atField<SignupField>('username', 'That username is taken. Try another one.');
+    }
+    if (error.message.startsWith('That email')) {
+      return atField<SignupField>('email', 'That email already has an account. Try logging in.');
+    }
+  }
+  return explainError(error, SIGNUP_FIELDS);
+}
+
 export function SignupForm({ onSuccess }: FormProps) {
-  const [name, setName] = useState('');
+  const { features } = useFeatures();
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [agreed, setAgreed] = useState(false);
-  const [touched, setTouched] = useState({ name: false, email: false, password: false, agreed: false });
-  const [status, setStatus] = useState<Status>('idle');
-  const [serverError, setServerError] = useState('');
-  const nameId = useId();
-  const emailId = useId();
+  const [status, setStatus] = useState<SubmitStatus>('idle');
   const firstRef = useRef<HTMLInputElement>(null);
+  const agreedErrorId = useId();
+  const errors = useFormErrors<SignupField>({
+    username: rules.username(username),
+    email: rules.email(email),
+    password: rules.newPassword(password),
+    agreed: agreed ? '' : 'Please accept the privacy policy to continue.',
+  });
 
   useEffect(() => firstRef.current?.focus(), []);
 
-  const nameError = !USERNAME.test(name.trim()) ? '3–30 letters, numbers or underscores.' : '';
-  const emailError = !EMAIL.test(email.trim()) ? 'Enter a valid email address.' : '';
-  const passwordError =
-    password.length < 8 ? 'Use at least 8 characters.' : !/\d/.test(password) || !/[A-Za-z]/.test(password) ? 'Mix letters and numbers.' : '';
-  const agreedError = agreed ? '' : 'Please accept the privacy policy to continue.';
   const strength = strengthOf(password);
+  const agreedError = errors.errorOf('agreed');
+
+  if (!features.signUp) {
+    return (
+      <p className="auth__closed" role="status">
+        New accounts are switched off at the moment. If you already have one, you can still log in; otherwise please
+        come back later. Films, ratings and reviews are open to everyone.
+      </p>
+    );
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setTouched({ name: true, email: true, password: true, agreed: true });
-    setServerError('');
-    if (nameError || emailError || passwordError || agreedError) return;
-
+    if (status !== 'idle' || !errors.check()) return;
     setStatus('loading');
     try {
-      const user = await register(name, email.trim(), password);
+      const user = await register(username.trim(), email.trim(), password);
       setStatus('success');
-      setTimeout(() => onSuccess(user), 700);
+      setTimeout(() => onSuccess(user), TICK_MS);
     } catch (error) {
-      setServerError(error instanceof AuthError ? error.message : 'Something went wrong. Please try again.');
+      errors.fail(error, explainSignup(error));
       setStatus('idle');
     }
   }
 
   return (
-    <form className="auth-form" onSubmit={handleSubmit} noValidate>
-      {serverError && (
-        <motion.p className="auth__banner" role="alert" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}>
-          {serverError}
-        </motion.p>
-      )}
+    <form className="auth-form" ref={errors.form} onSubmit={handleSubmit} noValidate>
+      <FormMessage message={errors.message} reference={errors.reference} />
 
-      <div className="auth-field">
-        <label htmlFor={nameId}>Username</label>
-        <input
-          id={nameId}
-          ref={firstRef}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          onBlur={() => setTouched((t) => ({ ...t, name: true }))}
-          autoComplete="username"
-          aria-invalid={touched.name && nameError ? true : undefined}
-        />
-        {touched.name && nameError && <em role="alert">{nameError}</em>}
-      </div>
-
-      <div className="auth-field">
-        <label htmlFor={emailId}>Email</label>
-        <input
-          id={emailId}
-          type="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          onBlur={() => setTouched((t) => ({ ...t, email: true }))}
-          autoComplete="email"
-          aria-invalid={touched.email && emailError ? true : undefined}
-        />
-        {touched.email && emailError && <em role="alert">{emailError}</em>}
-      </div>
+      <Field
+        label="Username"
+        autoComplete="username"
+        autoCapitalize="none"
+        spellCheck={false}
+        hint="3 to 30 letters, digits or underscores."
+        inputRef={firstRef}
+        value={username}
+        onChange={(value) => {
+          setUsername(value);
+          errors.changed('username');
+        }}
+        onLeave={() => errors.leave('username', username)}
+        error={errors.errorOf('username')}
+      />
+      <Field
+        label="Email"
+        type="email"
+        autoComplete="email"
+        value={email}
+        onChange={(value) => {
+          setEmail(value);
+          errors.changed('email');
+        }}
+        onLeave={() => errors.leave('email', email)}
+        error={errors.errorOf('email')}
+      />
 
       <div>
         <PasswordField
           label="Password"
-          value={password}
-          onChange={setPassword}
-          onBlur={() => setTouched((t) => ({ ...t, password: true }))}
-          error={touched.password ? passwordError : ''}
           autoComplete="new-password"
-          hint="8+ characters, with letters and numbers."
+          hint="At least 8 characters. Longer is stronger."
+          value={password}
+          onChange={(value) => {
+            setPassword(value);
+            errors.changed('password');
+          }}
+          onLeave={() => errors.leave('password', password)}
+          error={errors.errorOf('password')}
         />
         <div className="strength" aria-hidden={password === ''}>
           <div className={`strength__bars strength__bars--${strength}`}>
@@ -218,7 +252,8 @@ export function SignupForm({ onSuccess }: FormProps) {
           type="checkbox"
           checked={agreed}
           onChange={(event) => setAgreed(event.target.checked)}
-          onBlur={() => setTouched((t) => ({ ...t, agreed: true }))}
+          aria-invalid={agreedError ? true : undefined}
+          aria-describedby={agreedError ? agreedErrorId : undefined}
         />
         <span>
           I have read the{' '}
@@ -229,7 +264,7 @@ export function SignupForm({ onSuccess }: FormProps) {
           .
         </span>
       </label>
-      {touched.agreed && agreedError && <em className="auth__check-error" role="alert">{agreedError}</em>}
+      <FieldError id={agreedErrorId}>{agreedError}</FieldError>
 
       <SubmitButton status={status}>Create account</SubmitButton>
     </form>

@@ -7,10 +7,10 @@
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border-radius: var(--radius-m);
-  background: var(--c-black);
+  background: var(--c-scrim);
   box-shadow:
     0 0 0 1px var(--c-line-strong),
-    0 50px 120px -30px rgba(255, 49, 85, 0.35);
+    0 50px 120px -30px color-mix(in srgb, var(--c-red-fill) 35%, transparent);
 }
 
 .trailer__frame iframe {

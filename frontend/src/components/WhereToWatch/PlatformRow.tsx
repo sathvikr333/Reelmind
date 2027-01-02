@@ -1,29 +1,19 @@
-import { useState } from 'react';
-import { logoUrl } from '../../api/images';
 import { Icon } from '../Icon';
+import { PlatformLogo } from './PlatformLogo';
 import type { Row } from './sections';
 
 interface PlatformRowProps {
   row: Row;
   preferred: boolean;
-  onPick: () => void;
+  onPrefer: () => void;
 }
 
-/* A toggle button, not a link: it remembers your platform and goes nowhere. */
-export function PlatformRow({ row, preferred, onPick }: PlatformRowProps) {
-  const [broken, setBroken] = useState(false);
-  const logo = logoUrl(row.logoPath);
-
-  return (
-    <button type="button" className="watch__row" aria-pressed={preferred} onClick={onPick}>
-      <span className="watch__logo" aria-hidden="true">
-        {logo && !broken ? (
-          <img src={logo} alt="" width={40} height={40} onError={() => setBroken(true)} />
-        ) : (
-          // Spread, not [0]: it keeps a character made of two code units whole.
-          [...row.name][0]
-        )}
-      </span>
+/* The link and the "Prefer" toggle sit side by side: a button inside a link
+   is invalid HTML, and a click on it would do both things. */
+export function PlatformRow({ row, preferred, onPrefer }: PlatformRowProps) {
+  const details = (
+    <>
+      <PlatformLogo name={row.name} logoPath={row.logoPath} />
       <span className="watch__name">{row.name}</span>
       <span className="watch__tags">
         {row.tags.map((tag) => (
@@ -32,16 +22,38 @@ export function PlatformRow({ row, preferred, onPick }: PlatformRowProps) {
           </span>
         ))}
       </span>
-      {/* Hidden from screen readers: aria-pressed already says it. */}
-      <span className="watch__pick" aria-hidden="true">
-        {preferred ? (
-          <>
-            <Icon name="check" /> Preferred
-          </>
-        ) : (
-          'Prefer'
-        )}
-      </span>
-    </button>
+    </>
+  );
+
+  return (
+    <div className={preferred ? 'watch__row watch__row--preferred' : 'watch__row'}>
+      {row.url ? (
+        <a className="watch__open" href={row.url} target="_blank" rel="noopener noreferrer">
+          {details}
+          <span className="watch__action">
+            {row.urlKind === 'film' ? 'Watch' : 'Search there'}
+            <Icon name={row.urlKind === 'film' ? 'arrow-right' : 'search'} />{' '}
+            <span className="visually-hidden">(opens in a new tab)</span>
+          </span>
+        </a>
+      ) : (
+        <div className="watch__open">
+          {details}
+          <span className="watch__action watch__action--none">No direct link</span>
+        </div>
+      )}
+      <button
+        type="button"
+        className="watch__prefer"
+        aria-label={`Prefer ${row.name}`}
+        aria-pressed={preferred}
+        onClick={onPrefer}
+      >
+        <span className="watch__check">
+          <Icon name="check" />
+        </span>
+        Prefer
+      </button>
+    </div>
   );
 }

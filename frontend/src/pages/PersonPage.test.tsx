@@ -50,7 +50,7 @@ describe('actor page', () => {
     serve(personDto());
     const { container } = open();
     expect(await screen.findByRole('heading', { level: 1, name: 'Leonardo DiCaprio' })).toBeInTheDocument();
-    expect(container.querySelector('.person__photo img')).toHaveAttribute(
+    expect(container.querySelector('.actor__photo img')).toHaveAttribute(
       'src',
       'https://image.tmdb.org/t/p/h632/leo.jpg',
     );
@@ -70,8 +70,8 @@ describe('actor page', () => {
     expect(await screen.findByText('No biography yet.')).toBeInTheDocument();
     expect(await screen.findByText('No films listed yet.')).toBeInTheDocument();
     expect(container.querySelector('dl')).toBeNull();
-    expect(container.querySelector('.person__photo img')).toBeNull();
-    expect(container.querySelector('.person__photo')).toHaveTextContent('LD');
+    expect(container.querySelector('.actor__photo img')).toBeNull();
+    expect(container.querySelector('.actor__photo')).toHaveTextContent('LD');
     expect(screen.queryByText(/unknown|0 films/i)).not.toBeInTheDocument();
   });
 

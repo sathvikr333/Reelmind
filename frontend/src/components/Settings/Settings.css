@@ -16,8 +16,8 @@
   display: flex;
   align-items: center;
   min-height: 44px;
-  padding: 0 14px;
-  border-left: 2px solid var(--c-line);
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
   color: var(--c-text-muted);
   font-weight: 600;
   white-space: nowrap;
@@ -29,7 +29,6 @@
 }
 
 .settings__nav a[aria-current='page'] {
-  border-left-color: var(--c-red);
   background: var(--c-red-soft);
   color: var(--c-text);
 }
@@ -165,8 +164,74 @@
   gap: 8px;
 }
 
+/* ---- dark, light or the device's ---- */
+.theme-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 6px;
+  padding: 0;
+  border: 0;
+}
+
+.card-panel .theme-choice legend {
+  float: none;
+  margin-bottom: 8px;
+  color: var(--c-text);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.theme-choice__option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px 0 14px;
+  border: 1px solid var(--c-field-line);
+  border-radius: var(--radius-pill);
+  color: var(--c-text-muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.theme-choice__option svg {
+  width: 18px;
+  height: 18px;
+}
+
+.theme-choice__option input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.theme-choice__option:has(:checked) {
+  border-color: var(--c-red);
+  background: var(--c-red-soft);
+  color: var(--c-text);
+}
+
+.theme-choice__option:has(:focus-visible) {
+  outline: 2px solid var(--c-red);
+  outline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .theme-choice__option:not(:has(:checked)):hover {
+    border-color: var(--c-text-muted);
+    color: var(--c-text);
+  }
+}
+
 .settings__danger {
-  border-color: rgba(255, 49, 85, 0.4);
+  border-color: color-mix(in srgb, var(--c-red-fill) 40%, transparent);
 }
 
 @media (pointer: coarse) {
@@ -191,11 +256,5 @@
 
   .settings__nav a {
     flex: none;
-    border-left: 0;
-    border-bottom: 2px solid var(--c-line);
-  }
-
-  .settings__nav a[aria-current='page'] {
-    border-bottom-color: var(--c-red);
   }
 }

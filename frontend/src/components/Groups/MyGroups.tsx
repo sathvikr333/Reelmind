@@ -1,20 +1,18 @@
 import { getMyGroups } from '../../api/groups';
 import { useAsync } from '../../hooks/useAsync';
 import { ErrorState } from '../ErrorState/ErrorState';
-import { WakingNotice } from '../ErrorState/WakingNotice';
+import { Loading } from '../Skeleton/Skeleton';
 import { GroupCard } from './GroupCard';
+import { GroupCardsSkeleton } from './GroupSkeletons';
 
 export function MyGroups() {
   const groups = useAsync(getMyGroups, []);
 
   if (groups.status === 'loading') {
     return (
-      <>
-        <p className="note" role="status">
-          Loading your groups…
-        </p>
-        <WakingNotice />
-      </>
+      <Loading what="your groups">
+        <GroupCardsSkeleton />
+      </Loading>
     );
   }
   if (groups.status === 'error') return <ErrorState message="Could not load your groups." onRetry={groups.reload} />;

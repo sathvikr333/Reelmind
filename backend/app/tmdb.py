@@ -6,14 +6,17 @@ seed script uses it to bulk-load popular films. See app/catalog.py for how
 TMDB's JSON is saved into our tables.
 """
 
+import json
 import logging
 import time
 
 import httpx
 
+from app.breaker import read_body
 from app.config import settings
 
 TMDB_API = "https://api.themoviedb.org/3"
+MAX_BYTES = 10 * 1024 * 1024  # a long filmography is well under 1 MB
 log = logging.getLogger("reelmind.tmdb")
 
 
@@ -40,10 +43,14 @@ class TMDBClient:
         # Never sleep longer than this, whatever Retry-After says: the server
         # on the other end must not decide how long our thread is blocked.
         self.max_wait = max_wait
+        # For a whole attempt. `timeout` alone is per read, so an answer
+        # trickling in would never run into it.
+        self.deadline = timeout * 2
         # The token goes in a header, never in the URL (URLs end up in logs).
         self._http = httpx.Client(
             base_url=TMDB_API,
-            headers={"Authorization": f"Bearer {token}"},
+            # Only gzip: read_body() unpacks it itself.
+            headers={"Authorization": f"Bearer {token}", "Accept-Encoding": "gzip"},
             timeout=timeout,
         )
 
@@ -58,13 +65,12 @@ class TMDBClient:
 
     def get_json(self, path: str, **params) -> dict:
         """GET with retries. Every failure ends as an httpx.HTTPError
-        (TransportError or HTTPStatusError), so callers catch that one type."""
+        (TransportError, HTTPStatusError, or DecodingError for an answer that is
+        too big or not JSON), so callers catch that one type."""
         for attempt in range(self.retries):
             last = attempt == self.retries - 1
             try:
-                response = self._http.get(path, params=params)
-                response.raise_for_status()  # 4xx/5xx -> HTTPStatusError
-                return response.json()
+                return self._get_once(path, params)
             except httpx.HTTPStatusError as error:
                 last_error = error
                 status = error.response.status_code
@@ -85,6 +91,16 @@ class TMDBClient:
                 raise last_error
             time.sleep(wait)
         raise AssertionError("unreachable: the last attempt returns or raises")
+
+    def _get_once(self, path: str, params: dict):
+        deadline = time.monotonic() + self.deadline
+        with self._http.stream("GET", path, params=params) as response:
+            response.raise_for_status()  # 4xx/5xx -> HTTPStatusError
+            body = read_body(response, deadline, MAX_BYTES)
+        try:
+            return json.loads(body)
+        except ValueError as error:
+            raise httpx.DecodingError("TMDB's answer isn't JSON") from error
 
     # --- the endpoints we use -------------------------------------------
 

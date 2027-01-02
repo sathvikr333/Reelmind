@@ -1,8 +1,36 @@
+/* The panel opens beside the sidebar. Its anchor has no position of its own,
+   so it is placed against the whole sidebar, not against the button. */
 .popover.notifications {
-  width: min(380px, calc(100vw - 28px));
-  max-height: min(70vh, 560px);
+  top: auto;
+  right: auto;
+  bottom: 20px;
+  left: calc(100% + 12px);
+  width: min(380px, calc(100vw - var(--sidebar-w-open) - 28px));
+  max-height: min(80vh, 560px);
   padding: 10px;
   overflow-y: auto;
+  transform-origin: bottom left;
+}
+
+.notifications__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.notifications__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--c-text-muted);
+}
+
+.notifications__close svg {
+  width: 18px;
+  height: 18px;
 }
 
 .notifications__note {
@@ -22,7 +50,7 @@
   min-height: 56px;
   padding: 10px 12px;
   border-left: 3px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius-field);
   color: var(--c-text-muted);
   font-size: 0.9rem;
   overflow-wrap: anywhere;
@@ -33,7 +61,8 @@
 }
 
 .notification:hover,
-.notification:focus-visible {
+.notification:focus-visible,
+.notifications__close:hover {
   background: var(--c-surface-3);
   color: var(--c-text);
 }
@@ -55,11 +84,22 @@
   text-transform: uppercase;
 }
 
-/* The panel spans the screen on phones (Topbar.css pins it). */
-@media (max-width: 820px) {
-  .popover.notifications {
-    width: auto;
-    /* Ends above the bottom navigation bar. */
-    max-height: calc(100vh - 72px - var(--bottom-bar-h) - 24px);
+/* Phones: it covers the menu it was opened from. */
+.sidebar--drawer .notifications {
+  inset: 0;
+  z-index: 1;
+  width: auto;
+  max-height: none;
+  padding: calc(18px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));
+  border: 0;
+  border-radius: 0;
+  background: var(--c-surface-1);
+  box-shadow: none;
+}
+
+@media (pointer: coarse) {
+  .notifications__close {
+    width: 44px;
+    height: 44px;
   }
 }

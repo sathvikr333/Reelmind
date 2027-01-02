@@ -1,8 +1,8 @@
 .home__hero-placeholder {
   min-height: clamp(620px, 90vh, 900px);
   background:
-    radial-gradient(60% 50% at 70% 40%, rgba(255, 49, 85, 0.08), transparent 70%),
-    var(--c-black);
+    radial-gradient(60% 50% at 70% 40%, color-mix(in srgb, var(--c-red-fill) 8%, transparent), transparent 70%),
+    var(--c-bg);
 }
 
 .home__rows {

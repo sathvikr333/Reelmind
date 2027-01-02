@@ -11,11 +11,12 @@ import {
   type Variants,
 } from 'motion/react';
 import type { Movie } from '../../types/movie';
-import { backdropUrl, posterUrl } from '../../api/images';
+import { backdropSrcSet, backdropUrl, posterUrl } from '../../api/images';
 import { formatRating, formatRuntime, pad2, releaseYear } from '../../utils/format';
 import { useWatchlist } from '../../context/watchlistContext';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { Icon } from '../Icon';
-import { TrailerModal } from '../TrailerModal/TrailerModal';
+import { TrailerDialog } from '../TrailerModal/TrailerDialog';
 import './Hero.css';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -57,6 +58,8 @@ export function Hero({ movies }: HeroProps) {
   const [trailerMovie, setTrailerMovie] = useState<Movie | null>(null);
   const reduceMotion = useReducedMotionConfig();
   const { has, toggle } = useWatchlist();
+  // No room for the poster there (Hero.css): don't download it either.
+  const isPhone = useMediaQuery('(max-width: 820px)');
 
   // Pointer position over the hero, from -0.5 to 0.5 on each axis.
   // Motion values update the DOM directly, without re-rendering React.
@@ -111,7 +114,7 @@ export function Hero({ movies }: HeroProps) {
 
   return (
     <section
-      className="hero"
+      className="hero on-image on-image--top"
       aria-roledescription="carousel"
       aria-label="Featured films"
       onPointerMove={handlePointerMove}
@@ -125,6 +128,8 @@ export function Hero({ movies }: HeroProps) {
           <motion.img
             key={movie.id}
             src={backdropUrl(movie.backdropPath, 'w1280')}
+            srcSet={backdropSrcSet(movie.backdropPath)}
+            sizes="100vw"
             alt=""
             fetchPriority="high"
             decoding="async"
@@ -193,28 +198,30 @@ export function Hero({ movies }: HeroProps) {
           </AnimatePresence>
         </motion.div>
 
-        <div className="hero__stage" aria-hidden="true">
-          <motion.div
-            className="hero__poster-tilt"
-            style={{ rotateY: posterRotateY, rotateX: posterRotateX, x: posterX }}
-          >
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={movie.id}
-                className="hero__poster"
-                initial={{ opacity: 0, rotateY: -50, z: -260, y: 40 }}
-                animate={{ opacity: 1, rotateY: 0, z: 0, y: 0 }}
-                exit={{ opacity: 0, rotateY: 40, z: -200, transition: { duration: 0.35 } }}
-                transition={{ duration: 1.1, ease: EASE, delay: 0.1 }}
-              >
-                <span className="hero__poster-glow" />
-                <img src={posterUrl(movie.posterPath, 'w500')} alt="" width={500} height={750} decoding="async" />
-                <span className="hero__poster-sheen" />
-                <span className="hero__poster-frame" />
-              </motion.div>
-            </AnimatePresence>
-          </motion.div>
-        </div>
+        {!isPhone && (
+          <div className="hero__stage" aria-hidden="true">
+            <motion.div
+              className="hero__poster-tilt"
+              style={{ rotateY: posterRotateY, rotateX: posterRotateX, x: posterX }}
+            >
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={movie.id}
+                  className="hero__poster"
+                  initial={{ opacity: 0, rotateY: -50, z: -260, y: 40 }}
+                  animate={{ opacity: 1, rotateY: 0, z: 0, y: 0 }}
+                  exit={{ opacity: 0, rotateY: 40, z: -200, transition: { duration: 0.35 } }}
+                  transition={{ duration: 1.1, ease: EASE, delay: 0.1 }}
+                >
+                  <span className="hero__poster-glow" />
+                  <img src={posterUrl(movie.posterPath, 'w500')} alt="" width={500} height={750} decoding="async" />
+                  <span className="hero__poster-sheen" />
+                  <span className="hero__poster-frame" />
+                </motion.div>
+              </AnimatePresence>
+            </motion.div>
+          </div>
+        )}
       </motion.div>
 
       <div className="hero__reel" role="tablist" aria-label="Choose a featured film">
@@ -259,7 +266,7 @@ export function Hero({ movies }: HeroProps) {
         </p>
       </div>
 
-      <TrailerModal movie={trailerMovie} onClose={() => setTrailerMovie(null)} />
+      <TrailerDialog movie={trailerMovie} onClose={() => setTrailerMovie(null)} />
     </section>
   );
 }

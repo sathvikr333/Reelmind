@@ -1,0 +1,35 @@
+/* Pieces of a loading placeholder. The shimmer is .film-grid__skeleton
+   (MovieCard.css); these only change its shape. Put them inside the real
+   content's own classes, so the space they take is the space it will need. */
+
+/* Often on a panel, which has the usual shimmer's own colour: go lighter. */
+.film-grid__skeleton.skeleton-line,
+.film-grid__skeleton.skeleton-box {
+  background-image: linear-gradient(100deg, var(--c-surface-2) 30%, var(--c-surface-3) 50%, var(--c-surface-2) 70%);
+}
+
+/* A line of text: as high as real text in the same place, drawn thinner. */
+.film-grid__skeleton.skeleton-line {
+  display: block;
+  max-width: 100%;
+  aspect-ratio: auto;
+  clip-path: inset(20% 0 round 4px);
+}
+
+.film-grid__skeleton.skeleton-box {
+  display: block;
+  flex: none;
+  max-width: 100%;
+  aspect-ratio: auto;
+}
+
+@media (min-width: 521px) {
+  .film-grid__skeleton.skeleton-line--phone {
+    display: none;
+  }
+}
+
+/* Text beside a picture: takes the rest of the row, so lines get a width. */
+.skeleton-fill {
+  flex: 1;
+}

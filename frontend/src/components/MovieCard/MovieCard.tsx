@@ -3,11 +3,11 @@ import { Link } from 'react-router-dom';
 import { motion, useMotionTemplate, useMotionValue, useReducedMotionConfig, useSpring, useTransform } from 'motion/react';
 import type { Movie } from '../../types/movie';
 import { backdropUrl, posterUrl } from '../../api/images';
-import { formatRating, formatRuntime, joinMeta, localToday, releaseYear } from '../../utils/format';
-import { logWatch } from '../../api/users';
+import { formatRating, formatRuntime, joinMeta, releaseYear } from '../../utils/format';
 import { useAuth } from '../../context/authContext';
 import { PosterFallback } from '../PosterFallback/PosterFallback';
 import { useWatchlist } from '../../context/watchlistContext';
+import { useMarkWatched } from '../../hooks/useMarkWatched';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { Icon } from '../Icon';
 import './MovieCard.css';
@@ -34,7 +34,9 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
   const [loaded, setLoaded] = useState(false);
   // The blurred aura is a second copy of the artwork: load it on first use.
   const [lit, setLit] = useState(false);
-  const [marking, setMarking] = useState<'idle' | 'saving' | 'done' | 'error'>('idle');
+  const [broken, setBroken] = useState<string | null>(null);
+  const logAsWatched = useMarkWatched();
+  const [marking, setMarking] = useState(false);
   const inWatchlist = has(movie.id);
 
   // The tick on a saved film means "I've watched it": log a diary entry for
@@ -46,16 +48,9 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
       openAuth('login');
       return;
     }
-    setMarking('saving');
-    try {
-      await logWatch(movie.id, localToday());
-      toggle(movie, false);
-      setMarking('done');
-      window.setTimeout(() => setMarking('idle'), 1800);
-    } catch {
-      setMarking('error');
-      window.setTimeout(() => setMarking('idle'), 2500);
-    }
+    setMarking(true);
+    await logAsWatched(movie);
+    setMarking(false);
   }
 
   // Pointer position over the card: 0..1 on each axis (0.5 = centre).
@@ -66,7 +61,7 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
   const rotateY = useSpring(useTransform(px, [0, 1], [-13, 13]), spring);
   const glareX = useTransform(px, (v) => `${v * 100}%`);
   const glareY = useTransform(py, (v) => `${v * 100}%`);
-  const glare = useMotionTemplate`radial-gradient(circle at ${glareX} ${glareY}, rgba(255,255,255,0.32), transparent 55%)`;
+  const glare = useMotionTemplate`radial-gradient(circle at ${glareX} ${glareY}, color-mix(in srgb, var(--c-light) 32%, transparent), transparent 55%)`;
 
   function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
     if (reduceMotion || event.pointerType !== 'mouse') return;
@@ -82,10 +77,11 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
 
   // A wide card for a film without a backdrop falls back to its poster
   // (cropped by object-fit) rather than an empty frame.
-  const image =
+  const wanted =
     variant === 'backdrop' && movie.backdropPath
       ? backdropUrl(movie.backdropPath, 'w780')
       : posterUrl(movie.posterPath, variant === 'poster' ? 'w342' : 'w780');
+  const image = wanted === broken ? undefined : wanted;
 
   return (
     <article
@@ -117,6 +113,7 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
                 width={variant === 'poster' ? 342 : 780}
                 height={variant === 'poster' ? 513 : 439}
                 onLoad={() => setLoaded(true)}
+                onError={() => setBroken(image)}
               />
             ) : (
               <PosterFallback title={movie.title} year={releaseYear(movie)} />
@@ -125,7 +122,7 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
 
           <motion.span className="card__glare" style={{ background: glare }} aria-hidden="true" />
 
-          <div className="card__overlay">
+          <div className="card__overlay on-image">
             {variant === 'backdrop' && <h3 className="card__overlay-title">{movie.title}</h3>}
             <p className="card__overlay-meta">
               {joinMeta([movie.genres.join(' / '), formatRuntime(movie.runtimeMinutes)])}
@@ -150,8 +147,8 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
 
       {/* Outside the <Link>: a button inside a link is invalid HTML and
           would also trigger navigation when clicked. */}
-      <div className="card__actions">
-        {inWatchlist && marking !== 'done' ? (
+      <div className="card__actions on-image">
+        {inWatchlist ? (
           <>
             <button
               type="button"
@@ -159,25 +156,21 @@ export function MovieCard({ movie, variant = 'poster' }: MovieCardProps) {
               aria-label={`Remove ${movie.title} from watchlist`}
               title="Remove from watchlist"
               onClick={() => toggle(movie)}
-              disabled={marking === 'saving'}
+              disabled={marking}
             >
               <Icon name="close" />
             </button>
             <button
               type="button"
-              className={`card__save is-saved${marking === 'error' ? ' is-error' : ''}`}
+              className="card__save is-saved"
               aria-label={`Mark ${movie.title} as watched today`}
-              title={marking === 'error' ? 'Could not log it. Try again.' : 'Mark as watched'}
+              title="Mark as watched"
               onClick={markWatched}
-              disabled={marking === 'saving'}
+              disabled={marking}
             >
               <Icon name="check" />
             </button>
           </>
-        ) : marking === 'done' ? (
-          <span className="card__save is-watched" role="status" aria-label={`${movie.title} logged as watched`}>
-            <Icon name="eye" />
-          </span>
         ) : (
           <button
             type="button"

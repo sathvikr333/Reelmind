@@ -214,12 +214,23 @@ Deployed.
 - **Security review** with fixes and tests ([SECURITY.md](SECURITY.md)).
 - Signing out asks first.
 
+### Built, not deployed yet: a calmer interface and production readiness (Day 10)
+
+- **Interface:** the actor page's film grid fixed, a sidebar that opens when you point at it, one search box with its filters inside, rounder buttons.
+- **Watch buttons** that open the film on the streaming service.
+- **Speed:** cached film lists (Redis is optional), indexes for browsing and search, skeletons, quicker page changes.
+- **Reliability:** a job queue for emails, idempotency keys, circuit breakers, nightly encrypted backups, a release check with automatic rollback.
+- **Accounts:** two-factor sign-in, and row-level security in the database as a second lock.
+- **Everyday use:** a light theme, short messages after an action, undo for deletes, clearer form errors.
+- **Releases:** feature flags, a staging copy of the site, monthly dependency updates.
+- **Monitoring:** response times (p95), error tracking and tracing. How to switch things on: [OPERATIONS.md](OPERATIONS.md).
+
 ### Next
 
-1. Deploy it.
+1. Deploy Day 10, then switch on backups, the release check and two-factor sign-in. Set up staging.
 2. Turn on email, then profile picture storage.
 3. Ways to report people and groups, before inviting many strangers.
 4. Custom lists, likes on reviews.
 5. Recommendations with MovieLens: content-based and collaborative filtering.
 6. AI: embeddings with pgvector, LLM features.
-7. Scale, once measurements ask for it: Redis, background workers, load testing, monitoring.
+7. Scale, once measurements ask for it: a second server with a shared cache, load testing.

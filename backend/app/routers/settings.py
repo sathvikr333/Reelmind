@@ -9,13 +9,23 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import cast
 
-from app import images, mailer, ratelimit
+from app import flags, images, mailer, ratelimit, two_factor
+from app.config import settings
 from app.database import get_db
-from app.deps import get_current_user
+from app.deps import get_current_user, get_optional_user
 from app.errors import ApiError
+from app.jobs import Queue, get_queue
 from app.models import User
 from app.schemas import Features, Preferences, PreferencesEdit, PrivacyEdit, PrivacySettings, SettingsOut, UserOut
-from app.storage import AVATAR_NAME, Storage, delete_quietly, get_storage, new_avatar_name
+from app.storage import (
+    AVATAR_NAME,
+    Storage,
+    StorageBusy,
+    StorageDown,
+    delete_quietly,
+    get_storage,
+    new_avatar_name,
+)
 
 router = APIRouter(tags=["settings"])
 
@@ -23,9 +33,26 @@ UPLOAD_SECONDS = 30
 UPLOADS = ratelimit.Limit("avatar:user", 20, 60 * 60)
 
 
+def storage_down(detail: str) -> ApiError:
+    return ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, detail, "storage_down", {"Retry-After": "30"})
+
+
 @router.get("/features", response_model=Features)
-def features(storage: Storage | None = Depends(get_storage)):
-    return Features(email=mailer.enabled(), avatars=storage is not None)
+def features(
+    storage: Storage | None = Depends(get_storage),
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    on = {name: flags.is_on(db, name, user) for name in flags.FLAGS}
+    return Features(
+        email=mailer.enabled(),
+        avatars=storage is not None and on["uploads"],
+        two_factor=two_factor.available() and on["two_factor"],
+        sign_up=on["sign_up"],
+        groups=on["groups"],
+        reviews=on["reviews"],
+        environment=settings.environment,
+    )
 
 
 @router.get("/me/settings", response_model=SettingsOut)
@@ -113,22 +140,25 @@ async def picture_bytes(request: Request, user_id: int = Depends(may_upload)) ->
         _uploading.discard(user_id)
 
 
-def set_picture(db: Session, user_id: int, name: str | None) -> tuple[User, str | None]:
-    """Point the account at a new picture; returns the replaced one. The row
+def set_picture(db: Session, queue: Queue, user_id: int, name: str | None) -> User:
+    """Point the account at a new picture and have the old one deleted. The row
     lock makes two simultaneous uploads take turns, so none is orphaned."""
     user = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
     old, user.avatar_key = user.avatar_key, name
+    if old:
+        queue.add("delete_file", name=old)
     db.commit()
-    return user, old
+    return user
 
 
-@router.put("/me/avatar", response_model=UserOut)
+@router.put("/me/avatar", response_model=UserOut, dependencies=[Depends(flags.require("uploads"))])
 def upload_avatar(
     data: bytes = Depends(picture_bytes),
     user: User = Depends(get_current_user),
     storage: Storage = Depends(require_uploads),
+    queue: Queue = Depends(get_queue),
     db: Session = Depends(get_db),
 ):
     """Replace your profile picture. The body is the image file itself."""
@@ -139,27 +169,22 @@ def upload_avatar(
     try:
         storage.put(name, picture, "image/webp")
     except Exception as error:
-        raise ApiError(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "The picture couldn't be stored. Please try again.", "storage_down"
-        ) from error
+        raise storage_down("The picture couldn't be stored. Please try again.") from error
     try:
-        user, old = set_picture(db, user_id, name)
+        user = set_picture(db, queue, user_id, name)
     except Exception:
         delete_quietly(storage, name)  # nothing points to it
         raise
-    delete_quietly(storage, old)
     return user
 
 
 @router.delete("/me/avatar", response_model=UserOut)
 def remove_avatar(
     user: User = Depends(get_current_user),
-    storage: Storage | None = Depends(get_storage),
+    queue: Queue = Depends(get_queue),
     db: Session = Depends(get_db),
 ):
-    user, old = set_picture(db, user.id, None)
-    delete_quietly(storage, old)
-    return user
+    return set_picture(db, queue, user.id, None)
 
 
 @router.get("/media/avatars/{name}")
@@ -167,7 +192,17 @@ def avatar(name: str, storage: Storage | None = Depends(get_storage)):
     """The picture itself. Public like the name next to it; names can't be
     guessed. A new picture has a new name, so it shows at once; a deleted one
     can stay in a browser's cache for up to a day."""
-    data = storage.get(name) if storage and AVATAR_NAME.fullmatch(name) else None
+    try:
+        data = storage.get(name) if storage and AVATAR_NAME.fullmatch(name) else None
+    except StorageBusy as error:
+        raise ApiError(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "The server is busy. Please try again in a moment.",
+            "busy",
+            {"Retry-After": "2"},
+        ) from error
+    except StorageDown as error:
+        raise storage_down("Pictures aren't available right now. Please try again shortly.") from error
     if data is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such picture")
     return Response(

@@ -8,7 +8,8 @@ data can't be changed by accident:
 - `--target production` uses REELMIND_REMOTE_DATABASE_URL instead. Alembic,
   the API and pytest never read that variable, so having it set in a shell
   can't make any of them touch production.
-- Writing there also needs the host name typed back (or `--confirm-host`).
+- `--target staging` uses REELMIND_STAGING_DATABASE_URL.
+- Writing to either also needs the host name typed back (or `--confirm-host`).
 
 Only the host and database name are ever printed, never the user name or
 password.
@@ -26,6 +27,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import Settings, settings
 
 REMOTE_ENV = "REELMIND_REMOTE_DATABASE_URL"
+REMOTES = {"production": REMOTE_ENV, "staging": "REELMIND_STAGING_DATABASE_URL"}
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
@@ -72,14 +74,15 @@ def parse_target(url: str) -> Target:
 def add_target_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--target",
-        choices=["local", "production"],
+        choices=["local", *REMOTES],
         default="local",
-        help=f"local = DATABASE_URL from .env (default); production = the {REMOTE_ENV} variable",
+        help=f"local = DATABASE_URL from .env (default); production or staging = the "
+        f"{REMOTE_ENV} or {REMOTES['staging']} variable",
     )
     parser.add_argument(
         "--confirm-host",
         metavar="HOST",
-        help="for unattended runs against production: the exact database host name",
+        help="for unattended runs against a remote database: the exact database host name",
     )
 
 
@@ -87,18 +90,23 @@ def resolve_target(target: str = "local", confirm_host: str | None = None, *, wr
     """Pick the database, show it, and stop unless using it is allowed.
 
     write=False is for reading only (a backup, a dry run): no confirmation."""
-    if target == "production":
-        url = os.environ.get(REMOTE_ENV, "").strip()
+    if target in REMOTES:
+        url = os.environ.get(REMOTES[target], "").strip()
         if not url:
-            raise SystemExit(f"--target production needs the {REMOTE_ENV} environment variable.")
+            raise SystemExit(f"--target {target} needs the {REMOTES[target]} environment variable.")
         chosen = parse_target(url)
+        production = os.environ.get(REMOTE_ENV, "").strip()
+        if target == "staging" and production:
+            real = parse_target(production)
+            if (real.host, real.database) == (chosen.host, chosen.database):
+                raise SystemExit("Refusing: the staging and the production address are the same database.")
     else:
         chosen = parse_target(settings.database_url)
 
     print(f"Target: {chosen.label}")
     if not write:
         return chosen
-    if target != "production":
+    if target not in REMOTES:
         if not chosen.is_local:
             raise SystemExit(
                 "Refusing to write: DATABASE_URL points at a remote server. "
@@ -108,7 +116,7 @@ def resolve_target(target: str = "local", confirm_host: str | None = None, *, wr
 
     if confirm_host is None:
         try:
-            confirm_host = input(f"This WRITES to production. Type the host name ({chosen.host}) to continue: ")
+            confirm_host = input(f"This WRITES to {target}. Type the host name ({chosen.host}) to continue: ")
         except EOFError:
             raise SystemExit("Refusing to write: no confirmation. Pass --confirm-host.") from None
     if confirm_host != chosen.host:

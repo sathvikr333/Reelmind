@@ -4,14 +4,17 @@ import { getGroup } from '../api/groups';
 import type { SessionUser } from '../api/auth';
 import { ComingSoon } from '../components/ComingSoon/ComingSoon';
 import { ErrorState } from '../components/ErrorState/ErrorState';
-import { WakingNotice } from '../components/ErrorState/WakingNotice';
+import { GroupsOff } from '../components/FeatureOff/FeatureOff';
 import { GroupActivity } from '../components/Groups/GroupActivity';
 import { GroupFilms } from '../components/Groups/GroupFilms';
 import { GroupHeader } from '../components/Groups/GroupHeader';
 import { GroupMembers } from '../components/Groups/GroupMembers';
 import { GroupSettings } from '../components/Groups/GroupSettings';
+import { GroupPageSkeleton } from '../components/Groups/GroupSkeletons';
 import { MemberOnly } from '../components/Groups/MemberOnly';
 import { useEditable } from '../components/Groups/useEditable';
+import { Loading } from '../components/Skeleton/Skeleton';
+import { useFeatures } from '../context/featuresContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import type { Group } from '../types/social';
 import '../components/Groups/Groups.css';
@@ -19,6 +22,8 @@ import '../components/Groups/GroupPage.css';
 
 export function GroupPage() {
   const { id = '', section = 'films' } = useParams();
+  const { features } = useFeatures();
+  if (!features.groups) return <GroupsOff />;
   return (
     <MemberOnly eyebrow="Watch together" title="Group" invitation="Sign in to see this group.">
       {(user) => <Loader key={`${user.id}:${id}`} id={Number(id)} section={section} user={user} />}
@@ -43,11 +48,10 @@ function Loader({ id, section, user }: { id: number; section: string; user: Sess
 
   if (group.status === 'loading') {
     return (
-      <section className="page">
-        <p className="note" role="status">
-          Loading group…
-        </p>
-        <WakingNotice />
+      <section className="page group-page">
+        <Loading what="group">
+          <GroupPageSkeleton section={section} />
+        </Loading>
       </section>
     );
   }

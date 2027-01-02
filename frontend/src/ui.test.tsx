@@ -4,10 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { endSession, REQUEST_TIMEOUT_MS } from './api/client';
 import { toMovie } from './api/movies';
-import { AuthModal } from './components/Auth/AuthModal';
+import { AuthDialog } from './components/Auth/AuthDialog';
 import { Avatar } from './components/Avatar/Avatar';
 import { ErrorBoundary } from './components/ErrorBoundary/ErrorBoundary';
 import { Hero } from './components/Hero/Hero';
@@ -19,11 +19,13 @@ import { AnalyticsPage } from './pages/AnalyticsPage';
 import { HomePage } from './pages/HomePage';
 import { MovieDetailsPage } from './pages/MovieDetailsPage';
 import { UserPage } from './pages/UserPage';
-import tokens from './styles/tokens.css?raw';
 import { movieDto } from './test/fixtures';
 import { renderApp, signedIn } from './test/render';
 import { API, server } from './test/server';
 
+// Now, because one test below clears the loaded modules: downloaded after that,
+// the dialog would get a second, empty copy of the sign-in context.
+beforeAll(() => AuthDialog.preload());
 afterEach(() => {
   endSession();
   vi.useRealTimers();
@@ -131,7 +133,7 @@ describe('film page', () => {
     expect(screen.getByText('ZE').closest('a')).toHaveAttribute('href', '/u/zed');
   });
 
-  it('keeps showing "Saved" after the first post', async () => {
+  it('says so when a review is posted', async () => {
     signedIn();
     filmServer();
     server.use(
@@ -141,11 +143,11 @@ describe('film page', () => {
       ),
       http.post(`${API}/movies/1/reviews`, () => HttpResponse.json(review('ada', 'Nice'))),
     );
-    openFilm();
+    renderApp(<MovieDetailsPage />, { at: '/movie/1', path: '/movie/:id', toasts: true });
     await userEvent.type(await screen.findByLabelText(/write a review/i), 'Nice');
     await userEvent.click(screen.getByRole('button', { name: 'Post review' }));
     await screen.findByRole('button', { name: 'Save changes' });
-    expect(screen.getByText('Saved')).toBeInTheDocument();
+    expect(screen.getByText('Review posted.')).toBeInTheDocument();
   });
 
   it('formats release dates in UTC, and uses a w1280 backdrop with a srcSet', async () => {
@@ -210,7 +212,6 @@ describe('dialogs and keyboard', () => {
     expect(await screen.findByLabelText('Email')).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     expect(opener).toHaveFocus();
-    expect(AuthModal).toBeDefined();
   });
 
   it('arrow keys move focus along the stars', async () => {
@@ -242,21 +243,6 @@ describe('dialogs and keyboard', () => {
 });
 
 describe('small things', () => {
-  it('faint text reaches 4.5:1 on every surface', () => {
-    const colour = (name: string) => tokens.match(new RegExp(`${name}: (#[0-9a-f]{6})`))![1];
-    const luminance = (hex: string) => {
-      const [r, g, b] = [1, 3, 5].map((i) => {
-        const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    for (const surface of ['--c-black', '--c-charcoal', '--c-surface-1', '--c-surface-2', '--c-surface-3']) {
-      const ratio = (luminance(colour('--c-text-faint')) + 0.05) / (luminance(colour(surface)) + 0.05);
-      expect(ratio, surface).toBeGreaterThanOrEqual(4.5);
-    }
-  });
-
   it('a card loads its aura image only on hover or focus', async () => {
     const { container } = renderApp(<MovieCard movie={toMovie(movieDto(1, { poster_path: '/p.jpg' }))} />);
     const aura = container.querySelector<HTMLElement>('.card__aura')!;

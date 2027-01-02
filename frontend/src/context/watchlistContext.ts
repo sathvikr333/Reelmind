@@ -19,6 +19,10 @@ export interface WatchlistValue {
   has: (movieId: number) => boolean;
   /** Flip it; with `saved`, make it so (nothing happens if it already is). */
   toggle: (movie: Movie, saved?: boolean) => void;
+  /** Take it off without a message, for a caller that shows its own. Resolves
+      once that is saved, with a function that puts the film back in its old
+      place (null if there is nothing to put back). Rejects if it failed. */
+  remove: (movie: Movie) => Promise<(() => Promise<void>) | null>;
   retry: () => void;
 }
 

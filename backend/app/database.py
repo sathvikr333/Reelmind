@@ -46,7 +46,10 @@ class Base(DeclarativeBase):
 
 # 4. Per-request session for FastAPI routes: Depends(get_db).
 def get_db():
+    from app import rls  # here: rls needs get_db
+
     db = SessionLocal()
+    rls.act_as(db)  # a guest, until we know who it is (app/deps.py)
     try:
         yield db
     finally:

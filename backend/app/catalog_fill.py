@@ -12,18 +12,18 @@ Rules that keep a slow or broken TMDB from hurting the rest of the site:
 """
 
 import logging
-import threading
-import time
 
 import httpx
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app import catalog, ratelimit
+from app import catalog, ratelimit, shared_cache
+from app.breaker import Breaker  # other modules take it from here
 from app.cache import TTLCache
 from app.models import Movie
 from app.tmdb import TMDBClient
+from app.tracing import span
 
 log = logging.getLogger("reelmind.catalog")
 
@@ -49,35 +49,6 @@ _searched = TTLCache(5000)
 _no_details = TTLCache(5000)
 
 
-class Breaker:
-    """Opens after `threshold` failures in a row, closes after `cooldown`."""
-
-    def __init__(self, threshold: int = 3, cooldown: float = 60, clock=time.monotonic) -> None:
-        self.threshold, self.cooldown, self._clock = threshold, cooldown, clock
-        self._failures = 0
-        self._open_until = 0.0
-        self._lock = threading.Lock()
-
-    @property
-    def is_open(self) -> bool:
-        return self._clock() < self._open_until
-
-    def success(self) -> None:
-        with self._lock:
-            self._failures = 0
-
-    def failure(self) -> None:
-        with self._lock:
-            self._failures += 1
-            if self._failures >= self.threshold:
-                self._open_until = self._clock() + self.cooldown
-                self._failures = 0
-                log.warning("TMDB keeps failing: not asking it for %ss", self.cooldown)
-
-    def reset(self) -> None:
-        self._failures, self._open_until = 0, 0.0
-
-
 breaker = Breaker()
 
 
@@ -86,6 +57,7 @@ def reset() -> None:
     _searched.clear()
     _no_details.clear()
     breaker.reset()
+    shared_cache.reset()  # film lists
 
 
 def within_budget(
@@ -102,7 +74,8 @@ def within_budget(
 def call(what: str, request):
     """Run one TMDB request; None if it failed (already logged)."""
     try:
-        result = request()
+        with span(f"TMDB {what}"):
+            result = request()
     except httpx.HTTPStatusError as error:
         status = error.response.status_code
         if status == 404:
@@ -159,6 +132,9 @@ def fill_from_search(db: Session, tmdb: TMDBClient | None, q: str, ip: str) -> N
     # budget, which film details and watch providers share.
     if not _room_for_more(db, ip, SEARCHES_PER_IP, SEARCHES_A_DAY) or not within_budget(db, ip):
         return
+    if not breaker.allow():  # someone else is trying whether TMDB is back
+        db.commit()
+        return
     ratelimit.hit(db, SEARCHES_PER_IP, ip)
     ratelimit.hit(db, SEARCHES_A_DAY, "total")
     db.commit()
@@ -201,7 +177,7 @@ def load_details(db: Session, tmdb: TMDBClient | None, movie: Movie, ip: str, on
     if movie.details_fetched_at is not None or tmdb is None:
         return movie
     movie_id, tmdb_id = movie.id, movie.tmdb_id
-    if tmdb_id not in _no_details and not breaker.is_open and within_budget(db, ip):
+    if tmdb_id not in _no_details and not breaker.is_open and within_budget(db, ip) and breaker.allow():
         # From here until _save, this request holds no connection.
         try:
             details = call("details", lambda: tmdb.details(tmdb_id))

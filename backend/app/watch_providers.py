@@ -139,12 +139,14 @@ def regions_for(db: Session, tmdb: TMDBClient | None, tmdb_id: int, ip: str) -> 
     """Every region's providers for one film, or None when TMDB can't be asked
     and we have nothing saved.
 
-    Don't use `db` after this: the budget check commits, which frees the
-    connection before the (slow) TMDB call."""
+    The budget check commits, which frees the connection before the (slow) TMDB
+    call: anything loaded through `db` is expired by it."""
     cached = _cache.get(tmdb_id)
     if cached is not None and clock() - cached[0] < FRESH_SECONDS:
         return _load(cached[1])  # costs no budget
-    if tmdb is not None and not catalog_fill.breaker.is_open and catalog_fill.within_budget(db, ip, EVERYONE):
+    breaker = catalog_fill.breaker
+    may_ask = tmdb is not None and not breaker.is_open and catalog_fill.within_budget(db, ip, EVERYONE)
+    if may_ask and breaker.allow():
         regions = _fetch(tmdb, tmdb_id)
         if regions is not None:
             _store(tmdb_id, regions)
